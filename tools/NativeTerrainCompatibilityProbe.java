@@ -26,7 +26,8 @@ public final class NativeTerrainCompatibilityProbe {
             context.makeCurrent();
             System.out.println("renderer="+GL11.glGetString(GL11.GL_RENDERER)+" version="+GL11.glGetString(GL11.GL_VERSION));
             NativeTerrainStartup.initialize();
-            backend=Boolean.getBoolean("ice.probe.gl43") ? new NativeTerrainGl43(28) : new NativeTerrainGl21(28);
+            backend=Boolean.getBoolean("ice.probe.gl43") ? new NativeTerrainGl43(28, NativeTerrainPages.PAGE_VERTICES,
+                !Boolean.getBoolean("ice.probe.streamOnly") && (GLContext.getCapabilities().OpenGL44 || GLContext.getCapabilities().GL_ARB_buffer_storage)) : new NativeTerrainGl21(28);
             program=program();
             geometry=GL15.glGenBuffers(); sentinel=GL15.glGenBuffers();
             ByteBuffer vertices=BufferUtils.createByteBuffer(N*4*28);
@@ -45,12 +46,18 @@ public final class NativeTerrainCompatibilityProbe {
             // submission order so transparent correctness cannot rely on sorting by page.
             backend.upload(BufferUtils.createByteBuffer(70000*28),70000);
             for(int pass=0;pass<2;pass++) {
-                if(pass==1) backend.upload(BufferUtils.createByteBuffer(65532*28),65532);
+                if (pass == 1) {
+                    int fill = NativeTerrainPages.PAGE_VERTICES - 70000 - (N / 2) * 4;
+                    backend.upload(BufferUtils.createByteBuffer(fill * 28), fill);
+                }
                 for(int n=pass;n<N;n+=2) {
                     ByteBuffer slice=vertices.duplicate(); slice.position(n*112); slice.limit((n+1)*112);
                     allocations[n]=backend.upload(slice,4);
                 }
             }
+            if (allocations[0].vertexFirst(0) / NativeTerrainPages.PAGE_VERTICES
+                    == allocations[1].vertexFirst(0) / NativeTerrainPages.PAGE_VERTICES)
+                throw new AssertionError("Probe did not span pages");
             ByteBuffer indices=BufferUtils.createByteBuffer(N*8);
             for(int n=0;n<N;n++)for(int corner=0;corner<4;corner++)indices.putShort((short)corner);
             indices.flip();

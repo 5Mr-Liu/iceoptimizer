@@ -7,7 +7,7 @@ import static org.junit.Assert.*;
 /** Prevent a later refactor from silently reintroducing GL 3+ requirements. */
 public class NativeTerrainGl21ApiTest {
     @Test public void compatibilityOperationsStayWithinOpenGl21() throws Exception {
-        for (String simple : new String[] {"NativeTerrainGl21", "NativeTerrainPages21",
+        for (String simple : new String[] {"NativeTerrainGl21", "NativeTerrainPages",
                 "NativeTerrainTextureState", "NativeTerrainPausedMaterials", "NativeTerrainBackend", "NativeTerrainProgram", "NativeTerrainRenderer",
                 "NativeTerrainShaderPack"}) {
             final String checked = simple;

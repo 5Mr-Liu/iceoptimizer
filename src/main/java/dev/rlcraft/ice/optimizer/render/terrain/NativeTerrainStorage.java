@@ -60,6 +60,8 @@ final class NativeTerrainStorage {
         }
     }
 
+    void markWritten(int end) { writtenLimit = Math.max(writtenLimit, end); }
+
     void upload(ByteBuffer source, int first, int staging) {
         int read = GL11.glGetInteger(GL31.GL_COPY_READ_BUFFER_BINDING);
         int write = GL11.glGetInteger(GL31.GL_COPY_WRITE_BUFFER_BINDING);
@@ -68,7 +70,7 @@ final class NativeTerrainStorage {
             GL15.glBufferData(GL31.GL_COPY_READ_BUFFER, source, GL15.GL_STREAM_DRAW);
             GL15.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, buffer);
             GL31.glCopyBufferSubData(GL31.GL_COPY_READ_BUFFER, GL31.GL_COPY_WRITE_BUFFER, 0, first * (long) stride, source.remaining());
-            writtenLimit = Math.max(writtenLimit, first + source.remaining() / stride);
+            markWritten(first + source.remaining() / stride);
         } finally {
             GL15.glBindBuffer(GL31.GL_COPY_READ_BUFFER, read);
             GL15.glBindBuffer(GL31.GL_COPY_WRITE_BUFFER, write);
@@ -87,7 +89,7 @@ final class NativeTerrainStorage {
                 int sourceByte = copies[index], first = copies[index + 1], bytes = copies[index + 2];
                 GL31.glCopyBufferSubData(GL31.GL_COPY_READ_BUFFER, GL31.GL_COPY_WRITE_BUFFER,
                     sourceByte, first * (long) stride, bytes);
-                writtenLimit = Math.max(writtenLimit, first + bytes / stride);
+                markWritten(first + bytes / stride);
             }
         } finally {
             GL15.glBindBuffer(GL31.GL_COPY_READ_BUFFER, read);

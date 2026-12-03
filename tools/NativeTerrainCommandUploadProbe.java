@@ -33,7 +33,11 @@ public final class NativeTerrainCommandUploadProbe {
                     GL15.glBindBuffer(GL31.GL_COPY_READ_BUFFER,storage.buffer);
                     GL15.glGetBufferSubData(GL31.GL_COPY_READ_BUFFER,0,actual);
                     GL15.glBindBuffer(GL31.GL_COPY_READ_BUFFER,sentinel);
-                    for(int i=0;i<draws*9;i++)if(actual.getInt(i*4)!=words[i])throw new AssertionError("packet "+frame+" word "+i);
+                    for (int i = 0; i < draws * 9; i++) {
+                        int commandField = i < draws * 4 ? -1 : (i - draws * 4) % 5;
+                        int expected = commandField == 2 || commandField == 3 ? backend.pages.local(words[i]) : words[i];
+                        if (actual.getInt(i * 4) != expected) throw new AssertionError("packet "+frame+" word "+i);
+                    }
                 }
                 for(String mode:new String[]{"unchanged","camera","commands"}) {
                     int draws=4096; long[] samples=new long[800];

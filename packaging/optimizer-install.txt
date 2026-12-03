@@ -1,22 +1,23 @@
-ICE 1.20.4 Dregora Parasited Nov30 兼容更新
+ICE 1.20.5 Dregora Parasited 地形显存分页更新
 日期：2026-12-03
 
 适用：Minecraft 1.12.2 / Forge 14.23.5.2860 / RLCraft Dregora 和 Dregora Parasited Nov30-2026#2。
-1.20.4 是 ICE 模组版本，不是 Minecraft 游戏版本。
+1.20.5 是 ICE 模组版本，不是 Minecraft 游戏版本。
 
 安装
 ----
 1. 完全退出客户端和服务端。
 2. 把 mods 目录里所有旧 ICE Optimizer JAR 移出并保留备份，
    包括 local-test/slim 候选以及旧 Main/Core 拆分包。
-3. 只放入 ice-rlcraft-optimizer-1.20.4.jar，再启动游戏。
+3. 只放入 ice-rlcraft-optimizer-1.20.5.jar，再启动游戏。
    不要把 ZIP 放入 mods，不要同时安装多个 ICE Optimizer 版本。
-4. 联机客户端和服务端都升级到 1.20.4。
+4. 联机客户端和服务端都升级到 1.20.5。
    可以保留 config/ice-optimizer.cfg，无需删除配置或存档。
-5. 启动日志标识应为 parasited-1.20.4-20261203。
+5. 启动日志标识应为 paged-terrain-1.20.5-20261203。
 
 本次修改
 --------
+GL 4.3 地形使用固定大小的顶点和索引页，回收移走或变空的区块层，并按原顺序跨页绘制。支持持久映射的驱动使用环形上传缓冲。
 Mo’ Bends 保留 ArrowAccuracy 和 WakingNights 使用的绘制调用，同时缓存模型父链和姿态变换。
 SRPMixins 的新版数量统计合并实体遍历，覆盖 SRPExtra 水生类别及末地 Feral Enderman。
 OTG v9.7 与 v9.7-indev 共用函数名缓存与 BO4 回写开关。indev 使用自身的 BO3/BO4 存储、列查询及结构存盘实现。
@@ -34,5 +35,5 @@ F6 暂停/恢复可切换的优化；切换会重建网格，等加载稳定后�
 光影包自身的硬件要求仍适用，不同显卡、驱动及 Android/gl4es 需实测。
 
 本包只含优化器，不含分析器、测试夹具、agent 或第三方模组。
-回退时退出客户端和服务端，两端一起移出 1.20.4，恢复旧 JAR 和配置备份。
+回退时退出客户端和服务端，两端一起移出 1.20.5，恢复旧 JAR 和配置备份。
 出现异常时保留 latest.log、崩溃报告及截图，并注明 F6 状态和光影包。

@@ -12,11 +12,11 @@ final class NativeTerrainGl21 extends NativeTerrainBackend {
     private final int program, offsetLocation, fogModeLocation, fogDistanceLocation;
     private final boolean radialFogSupported;
     private boolean announced;
-    final NativeTerrainPages21 pages;
+    final NativeTerrainPages pages;
 
     NativeTerrainGl21(int stride) {
         super(stride);
-        pages = new NativeTerrainPages21(stride);
+        pages = new NativeTerrainPages(stride);
         radialFogSupported = NativeTerrainStartup.radialFogSupported();
         if (shaderPack) {
             program = 0;
@@ -52,7 +52,7 @@ final class NativeTerrainGl21 extends NativeTerrainBackend {
         NativeTerrainTextureState textures = drawMaterials == null ? null : new NativeTerrainTextureState();
         GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT);
         try {
-            NativeTerrainPages21.Page bound = null;
+            NativeTerrainPages.Page bound = null;
             if (shaderPack) NativeTerrainShaderPack.enableArrays21();
             if (!shaderPack) {
                 GL20.glUseProgram(program);
@@ -66,13 +66,13 @@ final class NativeTerrainGl21 extends NativeTerrainBackend {
                 if (textures != null) textures.bind(drawMaterials[draw]);
                 int offset = draw * 4, command = commandBase + draw * 5;
                 int address = words[command + 3];
-                NativeTerrainPages21.Page page = pages.page(address);
+                NativeTerrainPages.Page page = pages.page(address);
                 if (page != bound) {
                     GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, page.vertices);
                     GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, page.indices);
                     bound = page;
                 }
-                long vertex = NativeTerrainPages21.local(address) * (long) stride;
+                long vertex = pages.local(address) * (long) stride;
                 if (shaderPack) {
                     NativeTerrainShaderPack.setupArrays21(vertex);
                     GL11.glPushMatrix();
@@ -112,8 +112,8 @@ final class NativeTerrainGl21 extends NativeTerrainBackend {
         }
     }
 
-    private static void draw(int[] words, int command) {
-        GL11.glDrawElements(GL11.GL_QUADS, words[command], GL11.GL_UNSIGNED_SHORT, NativeTerrainPages21.local(words[command + 2]) * 2L);
+    private void draw(int[] words, int command) {
+        GL11.glDrawElements(GL11.GL_QUADS, words[command], GL11.GL_UNSIGNED_SHORT, pages.local(words[command + 2]) * 2L);
     }
 
     @Override void delete() {

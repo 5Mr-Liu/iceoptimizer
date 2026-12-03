@@ -228,6 +228,40 @@ public class NativeTerrainUploadTest {
         assertEquals(mesh.allocation.indices.first, indices.allocate(4).first);
     }
 
+    @Test public void delayedEmptyLayerReleaseCannotRetireAReplacementOrLeaveItsCountDrawable() throws Exception {
+        NativeTerrainRenderer renderer = allocate(NativeTerrainRenderer.class);
+        TestChunk chunk = allocate(TestChunk.class);
+        TestBuffer buffer = allocate(TestBuffer.class);
+        NativeTerrainRenderer.Section section = new NativeTerrainRenderer.Section(chunk);
+        NativeTerrainRenderer.Mesh stale = NativeTerrainSectionTest.mesh(section, 3);
+        NativeTerrainRenderer.Mesh current = NativeTerrainSectionTest.mesh(section, 3);
+        section.put(current);
+        chunk.buffer = buffer;
+        chunk.section = section;
+        buffer.count = 4;
+        IdentityHashMap<VertexBuffer, NativeTerrainRenderer.Mesh> meshes = new IdentityHashMap<>();
+        meshes.put(buffer, current);
+        field("meshes").set(renderer, meshes);
+        NativeTerrainGl21 backend = allocate(NativeTerrainGl21.class);
+        NativeTerrainPages pages = new NativeTerrainPages(28) {
+            @Override void free(NativeTerrainAllocation mesh) { assertSame(current.allocation, mesh); }
+        };
+        Field storage = NativeTerrainGl21.class.getDeclaredField("pages");
+        storage.setAccessible(true);
+        storage.set(backend, pages);
+        field("backend").set(renderer, backend);
+        field("instance").set(null, renderer);
+        java.lang.reflect.Method release = NativeTerrainRenderer.class.getDeclaredMethod("retireLayer", NativeTerrainRenderer.Mesh.class);
+        release.setAccessible(true);
+        release.invoke(null, stale);
+        assertSame(current, meshes.get(buffer));
+        assertEquals(4, buffer.count);
+        release.invoke(null, current);
+        assertTrue(meshes.isEmpty());
+        assertNull(chunk.section);
+        assertEquals(0, buffer.count);
+    }
+
     private static BufferBuilder recycledBuilder() {
         BufferBuilder builder = new BufferBuilder(256);
         builder.begin(7, DefaultVertexFormats.BLOCK);
@@ -261,6 +295,8 @@ public class NativeTerrainUploadTest {
     }
     private static class TestChunk extends RenderChunk implements NativeTerrainChunkAccessor {
         Object section;
+        VertexBuffer buffer;
+        @Override public VertexBuffer getVertexBufferByLayer(int layer) { return buffer; }
         private TestChunk() { super(null, null, 0); }
         public Object ice$nativeSection() { return section; }
         public void ice$nativeSection(Object value) { section = value; }

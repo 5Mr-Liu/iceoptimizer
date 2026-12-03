@@ -26,7 +26,7 @@ public class NativeTerrainMaterialsTest {
         java.util.Arrays.fill(quads,a);quads[16382]=b;quads[16383]=b;
         NativeTerrainMaterials materials=NativeTerrainMaterials.ranges(quads,quads.length,true,null);
         Field tex=NativeTerrainMaterials.class.getDeclaredField("textures");tex.setAccessible(true);tex.set(materials,new int[]{11,22,11});
-        NativeTerrainAllocator.Range[] ranges={new NativeTerrainAllocator.Range(400,65532),new NativeTerrainAllocator.Range(NativeTerrainPages21.PAGE_VERTICES+12,12)};
+        NativeTerrainAllocator.Range[] ranges={new NativeTerrainAllocator.Range(400,65532),new NativeTerrainAllocator.Range(NativeTerrainPages.PAGE_VERTICES+12,12)};
         NativeTerrainAllocation allocation=new NativeTerrainAllocation(ranges,65544);
         Constructor<TerrainVertexSpace> ctor=TerrainVertexSpace.class.getDeclaredConstructor(int.class,int.class,int.class,boolean.class);ctor.setAccessible(true);
         NativeTerrainRenderer.Mesh mesh=new NativeTerrainRenderer.Mesh(new NativeTerrainRenderer.Section(null),3,allocation,65544,ctor.newInstance(0,0,0,false),null,materials);

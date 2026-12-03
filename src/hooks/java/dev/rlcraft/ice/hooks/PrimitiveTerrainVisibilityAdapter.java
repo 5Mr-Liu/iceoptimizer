@@ -689,7 +689,7 @@ final class PrimitiveTerrainVisibilityAdapter implements OptimizerBytecodeAdapte
             set.instructions.add(new InsnNode(Opcodes.RETURN));
             node.methods.add(set);
             // Includes publication and the DUMMY reset on cancellation/reposition.
-            // Only a layer mask is published; GPU ownership stays on the render thread.
+            // Reclamation of invalid layers stays on the render thread.
             for (MethodNode method : node.methods) for (AbstractInsnNode n : method.instructions.toArray()) {
                 if (!(n instanceof FieldInsnNode) || n.getOpcode() != Opcodes.PUTFIELD) continue;
                 FieldInsnNode field = (FieldInsnNode) n;

@@ -10,6 +10,7 @@ import java.nio.FloatBuffer;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.chunk.RenderChunk;
 import net.minecraft.client.renderer.chunk.CompiledChunk;
@@ -89,7 +90,10 @@ public final class NativeTerrainRenderer {
         RenderChunk chunk = context.getChunk();
         if (backend.retireBeforeUpload()) {
             Mesh old = meshes.remove(buffer);
-            if (old != null) free(old);
+            if (old != null) {
+                backend.freeForReplacement(old.allocation);
+                detach(old);
+            }
             // No draw may retain an address returned to the arena, including
             // when the following upload fails before it publishes a new mesh.
             framePrepared = false;
@@ -99,7 +103,9 @@ public final class NativeTerrainRenderer {
         NativeTerrainAllocation allocation = null;
         boolean published = false;
         try {
-            allocation = backend.upload(source, count);
+            long region = ((long) (space.originX >> 7) & 0x3ffffffL) << 38
+                | ((long) (space.originZ >> 7) & 0x3ffffffL) << 12 | ((space.originY >> 6) & 0xfff);
+            allocation = backend.upload(source, count, region);
             NativeTerrainChunkAccessor access = (NativeTerrainChunkAccessor) chunk;
             Section section = (Section) access.ice$nativeSection();
             if (section == null) {
@@ -129,6 +135,10 @@ public final class NativeTerrainRenderer {
 
     private void free(Mesh mesh) {
         backend.free(mesh.allocation);
+        detach(mesh);
+    }
+
+    private void detach(Mesh mesh) {
         Section section = mesh.section;
         section.remove(mesh);
         NativeTerrainChunkAccessor access = (NativeTerrainChunkAccessor) section.chunk;
@@ -158,11 +168,47 @@ public final class NativeTerrainRenderer {
     /** Published with the compiled mesh, including DUMMY on cancellation. */
     public static void publish(RenderChunk chunk, CompiledChunk compiled) {
         Section section = (Section) ((NativeTerrainChunkAccessor) chunk).ice$nativeSection();
-        if (section != null) section.publish(compiled);
+        if (section != null) {
+            section.publish(compiled);
+            int retired = section.residentMask & ~section.activeMask;
+            if (retired != 0) retireLayers(section, compiled, retired);
+        }
         if (instance != null) {
             instance.framePrepared = false;
             instance.drawQueueDirty = true;
         }
+    }
+
+    private static void retireLayers(Section section, CompiledChunk compiled, int mask) {
+        Minecraft client = Minecraft.getMinecraft();
+        if (client.isCallingFromMinecraftThread()) {
+            while (mask != 0) {
+                int layer = Integer.numberOfTrailingZeros(mask);
+                Mesh mesh = section.layers[layer];
+                if (mesh != null) retireLayer(mesh);
+                mask &= mask - 1;
+            }
+        } else {
+            // Empty rebuilds can finish on a worker without queuing a single upload.
+            // Capture the identities: a delayed release must never remove a newer mesh.
+            Mesh[] previous = section.layers.clone();
+            int removed = mask;
+            client.addScheduledTask(() -> {
+                if (section.chunk.getCompiledChunk() != compiled) return;
+                for (int layer = 0; layer < previous.length; layer++)
+                    if ((removed & (1 << layer)) != 0 && previous[layer] != null)
+                        retireLayer(previous[layer]);
+            });
+        }
+    }
+
+    private static void retireLayer(Mesh mesh) {
+        VertexBuffer buffer = mesh.section.chunk.getVertexBufferByLayer(mesh.layer);
+        if (instance == null || !instance.meshes.remove(buffer, mesh)) return;
+        instance.free(mesh);
+        ((ChunkVertexBufferAccessor) buffer).ice$setVertexCount(0);
+        instance.framePrepared = false;
+        instance.drawQueueDirty = true;
     }
 
     static NativeTerrainDrawQueue beginVisibility() {
@@ -352,7 +398,7 @@ public final class NativeTerrainRenderer {
     static final class Section {
         final RenderChunk chunk;
         final Mesh[] layers = new Mesh[4];
-        int residentMask;
+        volatile int residentMask;
         volatile int activeMask;
         boolean animated;
         float offsetX, offsetY, offsetZ;

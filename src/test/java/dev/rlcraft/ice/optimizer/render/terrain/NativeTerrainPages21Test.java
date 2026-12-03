@@ -10,7 +10,7 @@ import static org.junit.Assert.*;
 
 /** Production allocator with a GL driver that has no readback/copy API. */
 public class NativeTerrainPages21Test {
-    private static final int PAGE = NativeTerrainPages21.PAGE_VERTICES;
+    private static final int PAGE = NativeTerrainPages.PAGE_VERTICES;
 
     @Test public void addingPagesKeepsOldBuffersAndUploadsOnlyNewPayload() throws Exception {
         Fixture f = new Fixture();
@@ -66,8 +66,8 @@ public class NativeTerrainPages21Test {
         int first = f.first(mesh), second = f.part(mesh,1);
         f.invoke("uploadIndices", new Class<?>[]{ByteBuffer.class,int[].class,int.class},
             source,new int[]{4,first,8,20,second,12},2);
-        assertEquals(5, Driver.data.get(f.indexBuffer(first))[NativeTerrainPages21.local(first)*2]);
-        assertEquals(21, Driver.data.get(f.indexBuffer(second))[NativeTerrainPages21.local(second)*2]);
+        assertEquals(5, Driver.data.get(f.indexBuffer(first))[(first % PAGE)*2]);
+        assertEquals(21, Driver.data.get(f.indexBuffer(second))[(second % PAGE)*2]);
         assertEquals(2, source.position()); assertEquals(32, source.limit()); assertEquals(101,Driver.binding);
         f.invoke("delete", new Class<?>[0]);
     }
@@ -94,7 +94,7 @@ public class NativeTerrainPages21Test {
             // One loader preserves package access, including the allocator comparator.
             define("NativeTerrainAllocator$Range"); define("NativeTerrainAllocator$1");
             define("NativeTerrainAllocator"); allocation=define("NativeTerrainAllocation");
-            define("NativeTerrainPages21$Page"); type=define("NativeTerrainPages21");
+            define("NativeTerrainPages$Page"); type=define("NativeTerrainPages");
             Constructor<?> ctor=type.getDeclaredConstructor(int.class); ctor.setAccessible(true); storage=ctor.newInstance(28);
         }
         Class<?> define(String simple) throws Exception {

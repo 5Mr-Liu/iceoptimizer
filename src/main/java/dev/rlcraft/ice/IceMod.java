@@ -19,9 +19,9 @@ import org.apache.logging.log4j.Logger;
 public final class IceMod {
     public static final String MOD_ID = "iceoptimizer";
     public static final String NAME = "ICE RLCraft Optimizer";
-    public static final String VERSION = "1.20.4";
-    public static final String BUILD_REVISION = "parasited-1.20.4-20261203";
-    public static final String REMOTE_VERSION_RANGE = "[1.20.4]";
+    public static final String VERSION = "1.20.5";
+    public static final String BUILD_REVISION = "paged-terrain-1.20.5-20261203";
+    public static final String REMOTE_VERSION_RANGE = "[1.20.5]";
     public static final Logger LOGGER = LogManager.getLogger(NAME);
 
     @SidedProxy(

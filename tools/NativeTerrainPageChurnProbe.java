@@ -18,7 +18,10 @@ public final class NativeTerrainPageChurnProbe {
     }
 
     private static void run(int stride) {
-        NativeTerrainPages21 pages=new NativeTerrainPages21(stride);
+        int pageVertices = NativeTerrainPages.PAGE_VERTICES * Integer.getInteger("ice.probe.pageScale", 1);
+        NativeTerrainPages pages = Boolean.getBoolean("ice.probe.gl43")
+            ? new NativeTerrainPages43(stride, pageVertices, !Boolean.getBoolean("ice.probe.streamOnly"))
+            : new NativeTerrainPages(stride);
         ByteBuffer source=BufferUtils.createByteBuffer(VERTICES*stride);
         for(int vertex=0;vertex<VERTICES;vertex++) {
             int corner=vertex&3, at=vertex*stride;
@@ -52,12 +55,12 @@ public final class NativeTerrainPageChurnProbe {
                     if(meshes[slot]!=null)pages.free(meshes[slot]);
                     retired+=Math.max(0,after-pages.pageCount());meshes[slot]=replacement;
                 }
-                NativeTerrainPages21.Page bound=null;
+                NativeTerrainPages.Page bound=null;
                 for(NativeTerrainAllocation mesh:meshes)if(mesh!=null) {
                     int address=mesh.vertexFirst(0);
-                    NativeTerrainPages21.Page page=pages.page(address);
+                    NativeTerrainPages.Page page=pages.page(address);
                     if(page!=bound){GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER,page.vertices);bound=page;}
-                    GL11.glVertexPointer(3,GL11.GL_FLOAT,stride,NativeTerrainPages21.local(address)*(long)stride);
+                    GL11.glVertexPointer(3,GL11.GL_FLOAT,stride,pages.local(address)*(long)stride);
                     // Consume each resident vertex without measuring fill rate.
                     GL11.glDrawArrays(GL11.GL_QUADS,0,VERTICES);
                 }

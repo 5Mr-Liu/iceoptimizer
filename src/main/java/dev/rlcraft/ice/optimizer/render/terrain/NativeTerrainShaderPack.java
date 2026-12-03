@@ -79,7 +79,7 @@ final class NativeTerrainShaderPack {
         }
     }
 
-    static void draw(int[] records, int commandBase, int start, int count) {
+    static void draw(int[] records, int commandBase, int start, int count, int pageBase) {
         for (int draw = start, end = start + count; draw < end; draw++) {
             int offset = draw * 4;
             int command = commandBase + draw * 5;
@@ -95,7 +95,7 @@ final class NativeTerrainShaderPack {
                 GL11.glScalef(scale, scale, scale);
                 GL11.glTranslatef(8, 8, 8);
                 GL32.glDrawElementsBaseVertex(GL11.GL_QUADS, records[command], GL11.GL_UNSIGNED_SHORT,
-                    records[command + 2] * 2L, records[command + 3]);
+                    (records[command + 2] - pageBase) * 2L, records[command + 3] - pageBase);
             } finally {
                 GL11.glPopMatrix();
             }

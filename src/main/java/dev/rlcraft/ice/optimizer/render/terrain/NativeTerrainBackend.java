@@ -14,6 +14,9 @@ abstract class NativeTerrainBackend {
     }
 
     abstract NativeTerrainAllocation upload(ByteBuffer source, int count);
+    NativeTerrainAllocation upload(ByteBuffer source, int count, long region) { return upload(source, count); }
+    void freeForReplacement(NativeTerrainAllocation mesh) { free(mesh); }
+
     // Fixed pages retain the old allocation until publication; retiring their
     // last mesh first would destroy a page that the replacement can still use.
     boolean retireBeforeUpload() { return false; }
