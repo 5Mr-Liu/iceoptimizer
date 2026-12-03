@@ -87,6 +87,28 @@ public class OtgOptimizationAdapterTest {
         }
     }
 
+    @Test public void indevKeepsItsSingleBlockReadAndListParser() throws Exception {
+        File file = new File(System.getProperty("ice.otg.indev.jar", ""));
+        Assume.assumeTrue(file.isFile());
+        try (JarFile jar = new JarFile(file)) {
+            IceClientOptimizerTransformer transformer = new IceClientOptimizerTransformer();
+            String bo4 = "com.pg85.otg.customobjects.bo4.BO4";
+            byte[] original = read(jar, bo4);
+            byte[] changed = transformer.transform(bo4, bo4, original);
+            assertEquals(1, countCalls(changed, Opcodes.INVOKESTATIC, OtgBo4Adapter.OPTIMIZER_BRIDGE,
+                "isEnabled", OtgBo4Adapter.ENABLED_DESCRIPTOR));
+            assertEquals(countCalls(original, Opcodes.INVOKEVIRTUAL, OtgBo4Adapter.BO4_CONFIG, "getBlocks",
+                OtgBo4Adapter.BLOCKS_DESCRIPTOR), countCalls(changed, Opcodes.INVOKEVIRTUAL,
+                OtgBo4Adapter.BO4_CONFIG, "getBlocks", OtgBo4Adapter.BLOCKS_DESCRIPTOR));
+            String parser = "com.pg85.otg.util.helpers.StringHelper";
+            byte[] nativeParser = read(jar, parser);
+            assertTrue(Arrays.equals(nativeParser, transformer.transform(parser, parser, nativeParser)));
+            String resources = "com.pg85.otg.configuration.customobjects.CustomObjectResourcesManager";
+            assertEquals(2, countCalls(transformer.transform(resources, resources, read(jar, resources)), Opcodes.INVOKESTATIC,
+                OtgResourcesAdapter.BRIDGE_OWNER, "lowercaseFunctionName", OtgResourcesAdapter.DESCRIPTOR));
+        }
+    }
+
     private static void verifyCalls(Sample sample, byte[] transformed) {
         if (sample.className.endsWith(".CompressionUtils")) {
             assertEquals(1, countCalls(transformed, Opcodes.INVOKESTATIC,

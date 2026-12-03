@@ -90,6 +90,7 @@ final class OptimizerAdapterRegistry {
         adapters.put("betterfoliage-ao-scratch", new BetterFoliageAoScratchAdapter());
         adapters.put("dynamic-trees-connections", new DynamicTreesConnectionAdapter());
         adapters.put("otg-bo4-runtime", new OtgBo4Adapter());
+        adapters.put("otg-bo4-spawn-blocks", adapters.get("otg-bo4-runtime"));
         adapters.put("otg-bo4-column-layout", new OtgBo4ConfigAdapter());
         adapters.put("otg-bo4-column-order", new OtgBo4ColumnOrderAdapter());
         adapters.put("otg-biome-array-clear", new OtgArrayClearAdapter());

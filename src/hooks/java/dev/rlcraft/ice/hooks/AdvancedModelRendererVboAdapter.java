@@ -23,6 +23,7 @@ final class AdvancedModelRendererVboAdapter implements OptimizerBytecodeAdapter 
     @Override
     public byte[] transform(String transformedName, byte[] originalClass,
                             TargetSpec target) {
+        ModelRenderMixinCompatibility.preserveInjectionPoints("arrowaccuracy/mixin/llibrary/AdvancedModelRendererMixin.class");
         ClassReader reader = new ClassReader(originalClass);
         ClassNode node = new ClassNode(Opcodes.ASM5);
         reader.accept(node, ClassReader.EXPAND_FRAMES);

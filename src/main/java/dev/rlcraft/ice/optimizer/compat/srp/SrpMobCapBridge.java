@@ -18,6 +18,16 @@ public final class SrpMobCapBridge {
         return new Categories(categories);
     }
 
+    public static Object compileWaterCategories(Class<?>[] categories) {
+        Class<?>[] all = java.util.Arrays.copyOf(categories, categories.length + 1);
+        try {
+            all[categories.length] = Class.forName("energon.srpextra.entity.IWaterParasite", false, categories[0].getClassLoader());
+        } catch (ClassNotFoundException absent) {
+            all[categories.length] = Void.TYPE;
+        }
+        return new Categories(all);
+    }
+
     public static Object begin(World world, Object categories, int requested) {
         if (!OptimizerBridge.isEnabled(MODULE)) return null;
         Counts result = count(world.loadedEntityList, (Categories) categories, requested);

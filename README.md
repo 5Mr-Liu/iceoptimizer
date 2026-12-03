@@ -1,11 +1,11 @@
 # ICE RLCraft Optimizer + ICE Performance Recorder
 
-> **最新预发布 / Latest pre-release:** [v1.20.3 — 地形重建卡顿修复与精简优化](https://github.com/5Mr-Liu/iceoptimizer/releases/tag/v1.20.3)
+> **最新预发布 / Latest pre-release:** [v1.20.4 — Dregora Parasited 兼容更新](https://github.com/5Mr-Liu/iceoptimizer/releases/tag/v1.20.4)
 > **当前稳定版 / Current stable release:** [v1.0.13](https://github.com/5Mr-Liu/iceoptimizer/releases/tag/v1.0.13)
 
-当前源码为 **ICE 1.20.3 地形重建卡顿修复与精简优化版**，以用户已实机确认效果的 `slim-20261107` 候选为基础。GL43 网格替换恢复旧显存区间复用，撤下新增 Capability NBT 结果比较、Trinkets 标量缓存和差量同步的生产接入，保留候选的其他优化与兼容修复。**1.20.3 是模组版本，Minecraft 仍为 1.12.2。** 本次版本更新不增加运行功能，见 [1.20.3 说明](docs/ICE-1.20.3-RELEASE-NOTES.md)。
+ICE 1.20.4 适配 Dregora Parasited Nov30-2026#2 和旧版 RLCraft Dregora。Mo’ Bends 保留箭矢渲染挂钩，SRPMixins 支持新版寄生虫计数与整合包的刷怪脚本，OTG v9.7 和 v9.7-indev 使用同一个安装包。[本次变更与实测](docs/ICE-1.20.4-RELEASE-NOTES.md)
 
-Current source: ICE 1.20.3, based on the slim candidate approved after user playtesting. GL43 mesh replacement reuses retired allocations. The new Capability NBT result comparator, Trinkets scalar cache and delta transport are disconnected from production startup. Other candidate optimizations and compatibility fixes are retained. Minecraft remains 1.12.2; broader hardware validation remains open.
+ICE 1.20.4 supports Dregora Parasited Nov30-2026#2 and RLCraft Dregora on Minecraft 1.12.2. The optimizer preserves arrow rendering hooks and scripted spawn rules, and supports the mob-cap handler and terrain generator shipped in both packs.
 
 变更与验证记录：[1.20.3 发布说明](docs/ICE-1.20.3-RELEASE-NOTES.md)、[精简候选记录](docs/ICE-SLIM-PLAYTEST-20261107.md)、[功能与卡顿审查](docs/ICE-1.20.1-TO-LOCAL-AUDIT-20261107.md)、[1.20.2 发布说明](docs/ICE-1.20.2-RELEASE-NOTES.txt)。历史实验记录中的功能不一定在当前版本启用。
 
@@ -31,11 +31,11 @@ Optimizer and Profiler can be installed independently, each with one JAR. Starti
 
 1. 完全退出 Minecraft，并备份实例。<br>Exit Minecraft completely and back up the instance.
 2. 从 `mods` 删除所有旧版 ICE Optimizer/Profiler JAR，禁止混装。<br>Remove every older ICE Optimizer/Profiler JAR from `mods`; never mix versions.
-3. 仅优化：将 `ice-rlcraft-optimizer-1.20.3.jar` 放入 `mods`；升级时先移出旧 optimizer 和旧 Core，避免重复安装。<br>Optimizer only: put `ice-rlcraft-optimizer-1.20.3.jar` in `mods`; remove the previous optimizer and old Core from mods when upgrading.
+3. 仅优化：将 `ice-rlcraft-optimizer-1.20.4.jar` 放入 `mods`；升级时先移出旧 optimizer 和旧 Core，避免重复安装。<br>Optimizer only: put `ice-rlcraft-optimizer-1.20.4.jar` in `mods`; remove the previous optimizer and old Core from mods when upgrading.
 4. 本次 Release 仅包含 Optimizer，不包含新构建的 Profiler；分析器可单独管理。<br>This release contains Optimizer only; no newly built Profiler is attached.
 5. 联机时，客户端与服务端必须使用相同版本的 optimizer。<br>For multiplayer, client and server must use the same optimizer version.
 
-下载本次 Release 的 JAR，或解压 `ice-rlcraft-optimizer-bundle-1.20.3.zip` 后取出 JAR。源码和构建证据 ZIP 供开发排查使用。自行构建的安装文件位于 `build/libs`，`build/intermediates` 是内部产物。<br>
+下载本次 Release 的 JAR，或解压 `ice-rlcraft-optimizer-bundle-1.20.4.zip` 后取出 JAR。源码和构建证据 ZIP 供开发排查使用。自行构建的安装文件位于 `build/libs`，`build/intermediates` 是内部产物。<br>
 Download the release JAR or extract the bundle ZIP. The source-and-build ZIP contains development evidence. Local builds place installation files in `build/libs`; `build/intermediates` contains internal artifacts.
 
 自有地形在图形上下文创建完成后自动选择一次：支持 **OpenGL 4.3** 时使用原后端，否则使用 **OpenGL 2.1/gl4es 兼容后端**，低于 2.1 明确报错。旧 `nativeTerrainOpenGl21` 配置不再参与选择。兼容后端使用共享固定容量缓冲页，新增页不读回或搬动旧网格；全局 VBO 判断保持原样，仅接管 ICE 地形入口。该调整已纳入 1.20.3，详见 [实现与验证说明](docs/OPENGL-21-COMPATIBILITY.md)。
@@ -50,7 +50,7 @@ Download the release JAR or extract the bundle ZIP. The source-and-build ZIP con
 - **性能取证 / Profiling** — 自动捕获卡顿、帧/Tick/JVM 指标、精确探针、根因聚类和离线 HTML 报告。<br>Automatic hitch capture, frame/tick/JVM metrics, precise probes, root-cause clustering, and offline HTML reports.
 - **内容保留 / Content preservation** — 不通过删除内容、降低画质、跳过 Tick 或异步修改世界取得提升。<br>No content removal, quality reduction, skipped ticks or asynchronous world mutation is used to obtain gains.
 
-## 1.20.3 状态 / 1.20.3 Status
+## 1.20.3 历史记录 / 1.20.3 History
 
 - 用户已实机测试精简候选并确认效果，1.20.3 保留其运行逻辑；没有新增功能或新的整局 FPS 测量。
 - GL43 重建复用旧区间；Trinkets 缓存/差量及 Capability NBT 结果比较不接入生产路径，旧配置不会重新启用撤下的 Trinkets 功能。保留原装备 NBT 和已知 Capability 状态比较。
@@ -126,6 +126,7 @@ The 1.20.3 release runs the regular and final-artifact startup suites, metadata 
 
 ## 文档 / Documentation
 
+- [1.20.4 发布说明 / Release notes](docs/ICE-1.20.4-RELEASE-NOTES.md)
 - [1.20.3 发布说明 / Release notes](docs/ICE-1.20.3-RELEASE-NOTES.md)
 - [1.20.2 发布说明 / Release notes](docs/ICE-1.20.2-RELEASE-NOTES.txt)
 - [1.20.1 发布说明 / Release notes](docs/ICE-1.20.1-RELEASE-NOTES.txt)

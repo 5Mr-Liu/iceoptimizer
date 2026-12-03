@@ -28,6 +28,11 @@ final class OtgBo3MetadataAdapter implements OptimizerBytecodeAdapter {
         ClassReader reader = new ClassReader(originalClass);
         ClassNode node = new ClassNode(Opcodes.ASM5);
         reader.accept(node, ClassReader.EXPAND_FRAMES);
+        if (node.fields.isEmpty() && node.methods.size() == 3 &&
+            ModelStateBatchMethodProof.method(node, "loadFromFile", "(Ljava/lang/String;Ljava/io/File;)Lcom/pg85/otg/customobjects/CustomObject;") != null) {
+            throw new OptimizerAdapterSkippedException("OTG BO3 loader delegates metadata to block tags");
+        }
+
         if (!TARGET.equals(node.name) || !transformedName.replace('.', '/').equals(node.name)) {
             throw new IllegalStateException("OTG BO3Loader 类名变化：" + node.name);
         }

@@ -32,6 +32,8 @@ final class MoBendsModelPartAdapter implements OptimizerBytecodeAdapter {
 
     @Override
     public byte[] transform(String transformedName, byte[] originalClass, TargetSpec target) {
+        boolean keepDrawCalls = ModelRenderMixinCompatibility.present("arrowaccuracy/mixin/mobends/ModelPartMixin.class")
+            || ModelRenderMixinCompatibility.present("wakingnights/mixin/mobends/ModelPartMixin.class");
         ClassReader reader = new ClassReader(originalClass);
         ClassNode node = new ClassNode(Opcodes.ASM5);
         reader.accept(node, ClassReader.EXPAND_FRAMES);
@@ -39,7 +41,7 @@ final class MoBendsModelPartAdapter implements OptimizerBytecodeAdapter {
         rejectField(node, CHAIN_FIELD);
         rejectField(node, SCALES_FIELD);
         rejectField(node, CHAIN_READY_FIELD);
-        boolean batchReviewed = reviewedBatchGraph(node);
+        boolean batchReviewed = !keepDrawCalls && reviewedBatchGraph(node);
         int characterMethods = 0;
         MethodNode render = null;
         MethodNode just = null;
@@ -68,17 +70,19 @@ final class MoBendsModelPartAdapter implements OptimizerBytecodeAdapter {
             ModelSubclassStateBatchAdapter.addDisplayListAccess(node, "field_78811_r", "field_78812_q");
             replaceStateBatchReady(node);
         }
-        if (ModelSubclassStateBatchAdapter.reviewed(node, "func_78788_d", "(F)V",
+        if (!keepDrawCalls && ModelSubclassStateBatchAdapter.reviewed(node, "func_78788_d", "(F)V",
             "003c8005df15c1a39e8399eb486a4d0aa8f2a321b4c58afc833f7c56f33a2e77")) {
             ModelSubclassStateBatchAdapter.wrapCompiler(node,
                 ModelStateBatchMethodProof.method(node, "func_78788_d", "(F)V"),
                 "rlcraftIce$compileMoBendsDisplayListOriginal");
         }
         addResolveMethod(node);
-        addCharacterTransform(node, false);
-        addCharacterTransform(node, true);
-        wrapRender(node, render, false, batchReviewed);
-        wrapRender(node, just, true, batchReviewed);
+        addCharacterTransform(node, false, batchReviewed);
+        addCharacterTransform(node, true, batchReviewed);
+        if (!keepDrawCalls) {
+            wrapRender(node, render, false, batchReviewed);
+            wrapRender(node, just, true, batchReviewed);
+        }
         redirectPoseRotation(node);
 
         ClassWriter writer = new SafeClassWriter(reader,
@@ -322,7 +326,7 @@ final class MoBendsModelPartAdapter implements OptimizerBytecodeAdapter {
         node.methods.add(method);
     }
 
-    private static void addCharacterTransform(ClassNode node, boolean matrix) {
+    private static void addCharacterTransform(ClassNode node, boolean matrix, boolean batchReviewed) {
         String descriptor = matrix ? "(FL" + MATRIX + ";)V" : "(F)V";
         MethodNode method = new MethodNode(Opcodes.ASM5, Opcodes.ACC_PUBLIC, "applyCharacterTransform",
             descriptor, null, null);
@@ -334,7 +338,7 @@ final class MoBendsModelPartAdapter implements OptimizerBytecodeAdapter {
         emitDefaultCall(code, descriptor, matrix);
         code.visitInsn(Opcodes.RETURN);
         code.visitLabel(fast);
-        if (matrix) {
+        if (matrix || !batchReviewed) {
             code.visitVarInsn(Opcodes.ALOAD, 0);
             code.visitMethodInsn(Opcodes.INVOKESPECIAL, TARGET, RESOLVE_METHOD, "()[L" + PART + ";", false);
         } else {

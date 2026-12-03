@@ -95,7 +95,8 @@ public class SrpServerOptimizationAdapterTest {
         URLClassLoader dependencies = new URLClassLoader(new URL[] { file.toURI().toURL() }, getClass().getClassLoader());
         try {
             byte[] base = read(jar, BASE_CLASS);
-            assertEquals(BASE_SHA, CoreClassFingerprint.sha256(base));
+            assertTrue(OptimizerTargetCatalog.find(BASE_CLASS).accepts(BASE_SHA));
+            assertTrue(OptimizerTargetCatalog.find(BASE_CLASS).hasReviewedFingerprint(CoreClassFingerprint.sha256(base)));
             byte[] transformedBase = new IceClientOptimizerTransformer().transform(BASE_CLASS, BASE_CLASS, base);
             assertFalse(Arrays.equals(base, transformedBase));
             assertEquals(1, countMethods(transformedBase, SrpParasiteNavigatorAdapter.METHOD,
@@ -103,7 +104,7 @@ public class SrpServerOptimizationAdapterTest {
             assertEquals(BASE_CLASS, new ByteLoader(dependencies).define(BASE_CLASS, transformedBase).getName());
 
             byte[] target = read(jar, TARGET_CLASS);
-            assertEquals(TARGET_SHA, CoreClassFingerprint.sha256(target));
+            assertTrue(OptimizerTargetCatalog.find(TARGET_CLASS).hasReviewedFingerprint(CoreClassFingerprint.sha256(target)));
             byte[] transformedTarget = new IceClientOptimizerTransformer().transform(
                 TARGET_CLASS, TARGET_CLASS, target);
             assertFalse(Arrays.equals(target, transformedTarget));

@@ -11,6 +11,10 @@ final class OtgColumnQueryAdapter implements OptimizerBytecodeAdapter {
     static final String COORD = "com/pg85/otg/util/ChunkCoordinate";
     @Override public byte[] transform(String name, byte[] bytes, TargetSpec target) {
         ClassReader reader = new ClassReader(bytes); ClassNode node = new ClassNode(); reader.accept(node, ClassReader.EXPAND_FRAMES);
+        if (ModelStateBatchMethodProof.method(node, "generateRawChunk", "(II)Lnet/minecraft/world/chunk/Chunk;") != null) {
+            throw new OptimizerAdapterSkippedException("OTG uses loaded chunks and its native preview LRU");
+        }
+
         int constructors = 0, columns = 0, invalidations = 0;
         for (MethodNode method : node.methods) {
             if ("<init>".equals(method.name)) {

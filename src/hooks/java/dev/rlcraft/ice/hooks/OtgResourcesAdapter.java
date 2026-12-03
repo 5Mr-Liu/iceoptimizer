@@ -22,7 +22,8 @@ final class OtgResourcesAdapter implements OptimizerBytecodeAdapter {
             throw new IllegalStateException("OTG CustomObjectResourcesManager 类名变化：" + node.name);
         }
 
-        int replacements = 0;
+        int registrations = 0;
+        int lookups = 0;
         for (MethodNode method : node.methods) {
             if (!"registerConfigFunction".equals(method.name) && !"getConfigFunction".equals(method.name)) continue;
             for (AbstractInsnNode instruction : method.instructions.toArray()) {
@@ -35,12 +36,13 @@ final class OtgResourcesAdapter implements OptimizerBytecodeAdapter {
                     call.name = "lowercaseFunctionName";
                     call.desc = DESCRIPTOR;
                     call.itf = false;
-                    replacements++;
+                    if ("registerConfigFunction".equals(method.name)) registrations++;
+                    else lookups++;
                 }
             }
         }
-        if (replacements != 4) {
-            throw new IllegalStateException("OTG 函数名 lowercase 调用数量应为 4，实际 " + replacements);
+        if (registrations != lookups || (lookups != 1 && lookups != 2)) {
+            throw new IllegalStateException("Unexpected OTG lowercase calls: register=" + registrations + ", lookup=" + lookups);
         }
 
         ClassWriter writer = new ClassWriter(reader, 0);

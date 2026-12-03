@@ -35,6 +35,8 @@ final class OtgBo3ExecutionAdapter implements OptimizerBytecodeAdapter {
         for (AbstractInsnNode instruction : method.instructions.toArray()) {
             if (instruction instanceof MethodInsnNode) {
                 MethodInsnNode call = (MethodInsnNode) instruction;
+                if (CONFIG.equals(call.owner) && "blockCount".equals(call.name)
+                    && "()I".equals(call.desc)) throw new OptimizerAdapterSkippedException("OTG provides native BO3 block iteration");
                 if (CONFIG.equals(call.owner) && "getBlocks".equals(call.name) && ("(I)" + ARRAY).equals(call.desc)) {
                     InsnList change = new InsnList();
                     change.add(new MethodInsnNode(Opcodes.INVOKESTATIC, WORK, "begin", "(L" + CONFIG + ";I)L" + WORK + ";", false));

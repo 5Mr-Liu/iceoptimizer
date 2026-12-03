@@ -25,6 +25,10 @@ final class OtgStringHelperAdapter implements OptimizerBytecodeAdapter {
         ClassReader reader = new ClassReader(originalClass);
         ClassNode node = new ClassNode(Opcodes.ASM5);
         reader.accept(node, ClassReader.EXPAND_FRAMES);
+        if (ModelStateBatchMethodProof.method(node, "readCommaSeperatedString", "(Ljava/lang/String;)Ljava/util/List;") != null) {
+            throw new OptimizerAdapterSkippedException("OTG uses its native list parser");
+        }
+
         if (!transformedName.replace('.', '/').equals(node.name)) {
             throw new IllegalStateException("OTG StringHelper 类名变化：" + node.name);
         }

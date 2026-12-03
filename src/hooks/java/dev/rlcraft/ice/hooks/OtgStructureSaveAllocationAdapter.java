@@ -24,6 +24,10 @@ final class OtgStructureSaveAllocationAdapter implements OptimizerBytecodeAdapte
         ClassReader reader = new ClassReader(originalClass);
         ClassNode node = new ClassNode(Opcodes.ASM5);
         reader.accept(node, ClassReader.EXPAND_FRAMES);
+        if (ModelStateBatchMethodProof.method(node, "worldDataDir", "(Lcom/pg85/otg/common/LocalWorld;)Ljava/nio/file/Path;") != null) {
+            throw new OptimizerAdapterSkippedException("OTG uses its region file traversal");
+        }
+
         if (!TARGET.equals(node.name) || !transformedName.replace('.', '/').equals(node.name)) {
             throw new IllegalStateException("OTG CustomStructureFileManager class changed");
         }

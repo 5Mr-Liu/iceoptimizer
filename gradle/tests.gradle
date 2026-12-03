@@ -18,7 +18,7 @@ def optionalTestInputs = [
     qualityToolsJar: 'ice.qualitytools.jar', quarkJar: 'ice.quark.jar',
     potionCoreJar: 'ice.potioncore.jar', rltweakerJar: 'ice.rltweaker.jar',
     betterFoliageRuntimeClass: 'ice.betterfoliage.runtimeClass', dynamicTreesJar: 'ice.dynamictrees.jar',
-    otgJar: 'ice.otg.jar', chunkAnimatorJar: 'ice.chunkanimator.jar',
+    otgJar: 'ice.otg.jar', otgIndevJar: 'ice.otg.indev.jar', srpNovJar: 'ice.srp.nov.jar', chunkAnimatorJar: 'ice.chunkanimator.jar',
     ivToolkitJar: 'ice.ivtoolkit.jar', recurrentComplexJar: 'ice.recurrent.jar',
     dregoraDiscoveryDir: 'ice.dregora.discoveryDir', dregoraModsDir: 'ice.dregora.modsDir',
     dregoraSrpJar: 'ice.dregora.srp.jar', dregoraLycanitesJar: 'ice.dregora.lycanites.jar',

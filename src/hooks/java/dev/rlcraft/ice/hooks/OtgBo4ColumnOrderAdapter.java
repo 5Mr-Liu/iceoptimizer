@@ -13,6 +13,10 @@ final class OtgBo4ColumnOrderAdapter implements OptimizerBytecodeAdapter {
         ClassReader reader = new ClassReader(originalClass);
         ClassNode node = new ClassNode(Opcodes.ASM5);
         reader.accept(node, 0);
+        if (OtgBo4ConfigAdapter.hasFlatBlocks(node)) {
+            throw new OptimizerAdapterSkippedException("OTG stores BO4 blocks in placement order");
+        }
+
         MethodNode resources = null;
         for (MethodNode method : node.methods)
             if (method.name.equals("readResources") && method.desc.equals("()V")) resources = method;

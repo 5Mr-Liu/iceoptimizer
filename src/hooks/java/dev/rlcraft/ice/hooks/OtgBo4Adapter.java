@@ -40,6 +40,18 @@ final class OtgBo4Adapter implements OptimizerBytecodeAdapter {
             throw new IllegalStateException("OTG BO4 类名变化：" + node.name);
         }
 
+        if ("otg-bo4-runtime".equals(target.adapterId)) {
+            patchWrite(node);
+        } else {
+            patchSpawn(node);
+        }
+        ClassWriter writer = new SafeClassWriter(reader,
+            ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
+        node.accept(writer);
+        return writer.toByteArray();
+    }
+
+    private static void patchWrite(ClassNode node) {
         MethodNode onEnable = findMethod(node, "onEnable", "()Z");
         MethodInsnNode writerCall = null;
         int writerCalls = 0;
@@ -58,6 +70,9 @@ final class OtgBo4Adapter implements OptimizerBytecodeAdapter {
         }
         installWriteGuard(onEnable, writerCall);
 
+    }
+
+    private static void patchSpawn(ClassNode node) {
         MethodNode spawn = findUniqueMethod(node, "trySpawnAt");
         List<MethodInsnNode> getBlocksCalls = new ArrayList<MethodInsnNode>();
         for (AbstractInsnNode instruction : spawn.instructions.toArray()) {
@@ -68,6 +83,9 @@ final class OtgBo4Adapter implements OptimizerBytecodeAdapter {
                     getBlocksCalls.add(call);
                 }
             }
+        }
+        if (getBlocksCalls.size() == 1) {
+            throw new OptimizerAdapterSkippedException("OTG already reads BO4 blocks once per spawn");
         }
         if (getBlocksCalls.size() != 2) {
             throw new IllegalStateException("OTG BO4 trySpawnAt getBlocks 调用数量应为 2，实际 "
@@ -81,10 +99,6 @@ final class OtgBo4Adapter implements OptimizerBytecodeAdapter {
         int blocksLocal = ((VarInsnNode) firstStoreInstruction).var;
         installBlocksReuse(spawn, getBlocksCalls.get(1), blocksLocal, node.name);
 
-        ClassWriter writer = new SafeClassWriter(reader,
-            ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
-        node.accept(writer);
-        return writer.toByteArray();
     }
 
     private static void installWriteGuard(MethodNode method, MethodInsnNode call) {

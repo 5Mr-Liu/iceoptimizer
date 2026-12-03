@@ -47,6 +47,41 @@ public final class SrpWorldOptimizationAdapterTest {
             calls(newTick, "srpmixins/compat/SRPExtraCompat", "countWaterParasites"));
     }
 
+    @Test public void nov30HandlerKeepsAllCountConsumersAndTheOptionalWaterBranch() throws Exception {
+        String name = "srpmixins/handlers/WorldMobCapHandler";
+        byte[] original = read(name, "ice.srp.nov.jar");
+        byte[] changed = new SrpMobCapAdapter().transform(name.replace('/', '.'), original, null);
+        verify(changed);
+        MethodNode before = find(node(original), "onWorldServerTick");
+        MethodNode after = find(node(changed), "onWorldServerTick");
+        assertEquals(8, calls(before, "net/minecraft/world/World", "func_72907_a"));
+        assertEquals(0, calls(after, "net/minecraft/world/World", "func_72907_a"));
+        assertEquals(1, calls(after, SrpMobCapAdapter.BRIDGE, "begin"));
+        assertEquals(9, calls(after, SrpMobCapAdapter.BRIDGE, "count"));
+        assertEquals(jumps(before), jumps(after));
+        assertEquals(fields(before) + 2, fields(after)); // event.world and compiled categories
+        assertEquals(calls(before, "java/util/Map", "put"), calls(after, "java/util/Map", "put"));
+    }
+
+    @Test public void packMixinsCanWrapTheOriginalSpawnDecisionWithItsDimensionArgument() throws Exception {
+        String name = SrpSpawnFilterAdapter.TARGET;
+        byte[] original = read(name, "ice.srp.nov.jar");
+        ClassNode transformed = node(new SrpSpawnFilterAdapter().transform(name.replace('/', '.'), original, null));
+        ITargetClassContext context = new ITargetClassContext() {
+            @Override public ClassInfo getClassInfo() { return null; }
+            @Override public ClassNode getClassNode() { return transformed; }
+        };
+        SrpPostMixinExtension extension = new SrpPostMixinExtension();
+        extension.preApply(context);
+        extension.preApply(context);
+        MethodNode filter = find(transformed, "filterSpawnEntries");
+        assertEquals(SrpSpawnFilterAdapter.FILTER_DESCRIPTOR, filter.desc);
+        assertEquals(1, calls(filter, SrpSpawnFilterAdapter.SAVE_DATA, "checkParasiteID"));
+        assertEquals(0, calls(filter, SrpSpawnFilterAdapter.BRIDGE, "tryFilter"));
+        assertEquals(find(node(original), "filterSpawnEntries").access, filter.access);
+        assertEquals(jumps(find(node(original), "filterSpawnEntries")), jumps(filter));
+    }
+
     @Test public void mergedRealInfestationHelpersKeepWorldChecksAndWhitelistBranches() throws Exception {
         ClassNode merged = new ClassNode(Opcodes.ASM5);
         merged.version = Opcodes.V1_8;
@@ -106,7 +141,11 @@ public final class SrpWorldOptimizationAdapterTest {
     }
 
     private static byte[] read(String name) throws Exception {
-        String configured = System.getProperty("ice.srp.mixins.jar", "").trim();
+        return read(name, "ice.srp.mixins.jar");
+    }
+
+    private static byte[] read(String name, String property) throws Exception {
+        String configured = System.getProperty(property, "").trim();
         Assume.assumeTrue("requires reviewed SRPMixins jar", !configured.isEmpty());
         try (JarFile jar = new JarFile(new File(configured));
              InputStream input = jar.getInputStream(jar.getJarEntry(name + ".class"))) {

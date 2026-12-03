@@ -97,7 +97,9 @@ public class SrpKirinStaticMeshAdapterTest {
                 JarEntry entry = jar.getJarEntry(model.entry);
                 assertTrue("reviewed SRP model must exist: " + model.className, entry != null);
                 byte[] original = readFully(jar.getInputStream(entry));
-                assertEquals(model.className, model.sha256, CoreClassFingerprint.sha256(original));
+                assertTrue(model.className, OptimizerTargetCatalog.find(model.className).accepts(model.sha256));
+                assertTrue(model.className, OptimizerTargetCatalog.find(model.className)
+                    .hasReviewedFingerprint(CoreClassFingerprint.sha256(original)));
                 byte[] transformed = new IceClientOptimizerTransformer().transform(
                     model.className, model.className, original);
                 assertFalse("the exact reviewed class hash must install the adapter: " + model.className,

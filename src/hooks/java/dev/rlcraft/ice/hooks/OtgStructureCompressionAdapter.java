@@ -20,6 +20,10 @@ final class OtgStructureCompressionAdapter implements OptimizerBytecodeAdapter {
         ClassReader reader = new ClassReader(originalClass);
         ClassNode node = new ClassNode(Opcodes.ASM5);
         reader.accept(node, ClassReader.EXPAND_FRAMES);
+        if (ModelStateBatchMethodProof.method(node, "newDeflaterOutputStream", "(Ljava/nio/file/Path;)Ljava/io/OutputStream;") != null) {
+            throw new OptimizerAdapterSkippedException("OTG streams compressed structure data to disk");
+        }
+
         if (!TARGET.equals(node.name) || !transformedName.replace('.', '/').equals(node.name)) {
             throw new IllegalStateException("OTG CompressionUtils class changed");
         }

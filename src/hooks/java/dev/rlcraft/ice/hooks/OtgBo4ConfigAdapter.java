@@ -17,11 +17,22 @@ final class OtgBo4ConfigAdapter implements OptimizerBytecodeAdapter {
         "dev/rlcraft/ice/optimizer/compat/otg/OtgBo4OptimizationBridge";
     static final String BRIDGE_DESCRIPTOR = "(Ljava/lang/Object;[[SII)I";
 
+    static boolean hasFlatBlocks(ClassNode node) {
+        for (org.objectweb.asm.tree.FieldNode field : node.fields) {
+            if ("blocks".equals(field.name) && "[Lcom/pg85/otg/customobjects/bo4/bo4function/BO4BlockFunction;".equals(field.desc)) return true;
+        }
+        return false;
+    }
+
     @Override
     public byte[] transform(String transformedName, byte[] originalClass, TargetSpec target) {
         ClassReader reader = new ClassReader(originalClass);
         ClassNode node = new ClassNode(Opcodes.ASM5);
         reader.accept(node, 0);
+        if (OtgBo4ConfigAdapter.hasFlatBlocks(node)) {
+            throw new OptimizerAdapterSkippedException("OTG stores BO4 blocks in placement order");
+        }
+
         if (!transformedName.replace('.', '/').equals(node.name)) {
             throw new IllegalStateException("OTG BO4Config 类名变化：" + node.name);
         }

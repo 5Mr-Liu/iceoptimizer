@@ -31,12 +31,15 @@ final class SrpMobCapAdapter implements OptimizerBytecodeAdapter {
         if (tick == null || clinit == null) throw new IllegalStateException("SRP mob-cap handler changed");
         List<MethodInsnNode> calls = new ArrayList<MethodInsnNode>();
         List<Type> categories = new ArrayList<Type>();
+        MethodInsnNode waterCount = null;
         AbstractInsnNode dimension = null;
         for (AbstractInsnNode instruction : tick.instructions.toArray()) {
             if (instruction instanceof VarInsnNode && instruction.getOpcode() == Opcodes.ISTORE
                 && ((VarInsnNode) instruction).var == 1) dimension = instruction;
             if (!(instruction instanceof MethodInsnNode)) continue;
             MethodInsnNode call = (MethodInsnNode) instruction;
+            if ("srpmixins/compat/SRPExtraCompat".equals(call.owner) && "countWaterParasites".equals(call.name)
+                && ("(L" + WORLD + ";)I").equals(call.desc)) waterCount = call;
             if (WORLD.equals(call.owner) && "func_72907_a".equals(call.name)
                 && "(Ljava/lang/Class;)I".equals(call.desc)) {
                 AbstractInsnNode previous = call.getPrevious();
@@ -47,7 +50,8 @@ final class SrpMobCapAdapter implements OptimizerBytecodeAdapter {
                 calls.add(call);
             }
         }
-        if (calls.size() != 7 || dimension == null) throw new IllegalStateException("SRP mob-cap count graph changed");
+        boolean hasFeralEnderman = calls.size() == 8 && categories.get(7).getInternalName().endsWith("/EntityFerEnderman");
+        if ((!hasFeralEnderman && calls.size() != 7) || dimension == null) throw new IllegalStateException("SRP mob-cap count graph changed");
         String[] expected = { "EntityPStationaryArchitect", "EntityInfSquid", "EntityLum", "EntityAta",
             "EntityParasiticScent", "EntityInfEnderman", "EntityInfEndermanHead" };
         for (int i = 0; i < expected.length; i++) {
@@ -59,8 +63,13 @@ final class SrpMobCapAdapter implements OptimizerBytecodeAdapter {
         start.add(new VarInsnNode(Opcodes.ALOAD, 0));
         start.add(new FieldInsnNode(Opcodes.GETFIELD, EVENT, "world", "L" + WORLD + ";"));
         start.add(new FieldInsnNode(Opcodes.GETSTATIC, node.name, CATEGORIES, "Ljava/lang/Object;"));
-        start.add(new VarInsnNode(Opcodes.ILOAD, 1));
-        start.add(new MethodInsnNode(Opcodes.INVOKESTATIC, node.name, "ice$mobCapMask", "(I)I", false));
+        if (hasFeralEnderman) {
+            // The new handler owns the options and only reads counts for its enabled branches.
+            start.add(new InsnNode(Opcodes.ICONST_M1));
+        } else {
+            start.add(new VarInsnNode(Opcodes.ILOAD, 1));
+            start.add(new MethodInsnNode(Opcodes.INVOKESTATIC, node.name, "ice$mobCapMask", "(I)I", false));
+        }
         start.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE, "begin",
             "(L" + WORLD + ";Ljava/lang/Object;I)Ljava/lang/Object;", false));
         start.add(new VarInsnNode(Opcodes.ASTORE, invocation));
@@ -70,6 +79,15 @@ final class SrpMobCapAdapter implements OptimizerBytecodeAdapter {
             tick.instructions.insertBefore(call, new VarInsnNode(Opcodes.ALOAD, invocation));
             tick.instructions.insertBefore(call, new IntInsnNode(Opcodes.BIPUSH, index));
             tick.instructions.set(call, new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE, "count",
+                "(L" + WORLD + ";Ljava/lang/Class;Ljava/lang/Object;I)I", false));
+        }
+        boolean includeWater = hasFeralEnderman && waterCount != null;
+        if (includeWater) {
+            // The original optional-mod branch still controls whether this class literal is reached.
+            tick.instructions.insertBefore(waterCount, new LdcInsnNode(Type.getObjectType("energon/srpextra/entity/IWaterParasite")));
+            tick.instructions.insertBefore(waterCount, new VarInsnNode(Opcodes.ALOAD, invocation));
+            tick.instructions.insertBefore(waterCount, new IntInsnNode(Opcodes.BIPUSH, categories.size()));
+            tick.instructions.set(waterCount, new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE, "count",
                 "(L" + WORLD + ";Ljava/lang/Class;Ljava/lang/Object;I)I", false));
         }
         node.fields.add(new FieldNode(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
@@ -83,11 +101,11 @@ final class SrpMobCapAdapter implements OptimizerBytecodeAdapter {
             init.add(new LdcInsnNode(categories.get(i)));
             init.add(new InsnNode(Opcodes.AASTORE));
         }
-        init.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE, "compileCategories",
+        init.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE, includeWater ? "compileWaterCategories" : "compileCategories",
             "([Ljava/lang/Class;)Ljava/lang/Object;", false));
         init.add(new FieldInsnNode(Opcodes.PUTSTATIC, node.name, CATEGORIES, "Ljava/lang/Object;"));
         clinit.instructions.insert(init);
-        node.methods.add(mask());
+        if (!hasFeralEnderman) node.methods.add(mask());
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS) {
             @Override protected String getCommonSuperClass(String a, String b) { return "java/lang/Object"; }
         };
