@@ -26,6 +26,11 @@ public final class ExactTextureUpload {
         } catch (Throwable failure) { ExactTextureUpload.<RuntimeException>raise(failure); }
     }
 
+    static void uploadLevel(int mip, int[] pixels, int width, int height, int x, int y,
+                            boolean blur, boolean clamp, boolean mipFilter) throws Throwable {
+        Bindings.LEVEL.invokeExact(mip, pixels, width, height, x, y, blur, clamp, mipFilter);
+    }
+
     static void parameters(boolean blur, boolean clamp, boolean mipFilter) {
         try {
             Bindings.FILTER.invokeExact(blur, mipFilter);

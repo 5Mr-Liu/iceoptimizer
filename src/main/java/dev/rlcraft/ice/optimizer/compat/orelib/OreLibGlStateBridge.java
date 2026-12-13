@@ -39,7 +39,13 @@ public final class OreLibGlStateBridge {
             @Override protected ValidationState initialValue() { return new ValidationState(); }
         };
     private static final NativeQueries LWJGL_QUERIES = new NativeQueries() {
-        @Override public int getInteger(int pname) { return GL11.glGetInteger(pname); }
+        @Override public int getInteger(int pname) {
+            // GL4ES can report zero through glGetInteger for this emulated enable.
+            if (pname == GL_TEXTURE_2D) {
+                return GL11.glIsEnabled(GL_TEXTURE_2D) ? 1 : 0;
+            }
+            return GL11.glGetInteger(pname);
+        }
         @Override public float getFloat(int pname) { return GL11.glGetFloat(pname); }
     };
 

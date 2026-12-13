@@ -18,7 +18,7 @@ final class NativeTerrainProgram {
             GL20.glBindAttribLocation(result, 12, "iceOffset");
             GL20.glLinkProgram(result);
             if (GL20.glGetProgrami(result, GL20.GL_LINK_STATUS) == 0)
-                throw new IllegalStateException(GL20.glGetProgramInfoLog(result, 4096));
+                throw new ShaderBuildException("link", GL20.glGetProgramInfoLog(result, 4096));
             return result;
         } catch (RuntimeException failure) {
             if (result != 0) GL20.glDeleteProgram(result);
@@ -35,9 +35,14 @@ final class NativeTerrainProgram {
         if (GL20.glGetShaderi(shader, GL20.GL_COMPILE_STATUS) == 0) {
             String log = GL20.glGetShaderInfoLog(shader, 4096);
             GL20.glDeleteShader(shader);
-            throw new IllegalStateException(log);
+            throw new ShaderBuildException(type == GL20.GL_VERTEX_SHADER ? "vertex" : "fragment", log);
         }
         return shader;
     }
 
+    static final class ShaderBuildException extends IllegalStateException {
+        ShaderBuildException(String stage, String log) {
+            super("ICE terrain shader " + stage + ": " + log);
+        }
+    }
 }

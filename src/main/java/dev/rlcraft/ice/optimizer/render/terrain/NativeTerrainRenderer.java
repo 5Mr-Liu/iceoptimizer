@@ -42,6 +42,7 @@ public final class NativeTerrainRenderer {
     private int indexCopyCount;
     private boolean cullBackFaces;
     private volatile boolean framePrepared;
+    private List<?> shaderVisibleChunks;
     private int frameCommands;
     private int[] submissionWords = new int[8192];
 
@@ -222,6 +223,11 @@ public final class NativeTerrainRenderer {
 
     public static int prepareLayer(Object owner, Object container, BlockRenderLayer layer) {
         if (instance == null) return 0;
+        TerrainVisibilityAccessor visibility = (TerrainVisibilityAccessor) owner;
+        if (instance.shaderPack && instance.shaderVisibleChunks != visibility.ice$renderInfos()) {
+            instance.framePrepared = false;
+            instance.drawQueueDirty = true;
+        }
         if (layer != BlockRenderLayer.TRANSLUCENT || !instance.framePrepared) {
             boolean cull = GL11.glIsEnabled(GL11.GL_CULL_FACE)
                 && GL11.glGetInteger(GL11.GL_CULL_FACE_MODE) == GL11.GL_BACK
@@ -229,7 +235,7 @@ public final class NativeTerrainRenderer {
             if (instance.cullBackFaces != cull) instance.framePrepared = false;
             instance.cullBackFaces = cull;
         }
-        if (!instance.framePrepared) instance.prepare((TerrainVisibilityAccessor) owner, (TerrainRenderListAccessor) container);
+        if (!instance.framePrepared) instance.prepare(visibility, (TerrainRenderListAccessor) container);
         return instance.frameData.counts[layer.ordinal()];
     }
 
@@ -249,6 +255,7 @@ public final class NativeTerrainRenderer {
             drawQueueDirty = false;
             drawQueue.clear();
             List visible = owner.ice$renderInfos();
+            if (shaderPack) shaderVisibleChunks = visible;
             for (int index = 0, size = visible.size(); index < size; index++)
                 drawQueue.add((RenderChunk) ((TerrainRenderInfoAccessor) visible.get(index)).ice$renderChunk());
         }

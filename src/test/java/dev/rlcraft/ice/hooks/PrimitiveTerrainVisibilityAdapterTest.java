@@ -53,7 +53,7 @@ public final class PrimitiveTerrainVisibilityAdapterTest {
                 "(Lnet/minecraft/client/renderer/chunk/RenderChunk;Lnet/minecraft/client/renderer/chunk/CompiledChunk;)V"));
         } finally { dev.rlcraft.ice.early.EarlyRendererOwnership.initialize(false); }
     }
-    @Test public void nativeCapturedOptifineClassHasDirectTraversalAndOneFramePreparation() throws Exception {
+    @Test public void nativeCapturedOptifineClassRetainsTheShaderTraversal() throws Exception {
         File captured = new File("C:/Users/32884/.codex/scratch/ice-fps-target/live-130-native-build3-coarse-v2/ice-benchmark/class-dump/net_minecraft_client_renderer_RenderGlobal.class");
         Assume.assumeTrue("captured pack RenderGlobal", captured.isFile());
         dev.rlcraft.ice.early.EarlyRendererOwnership.initialize(false, true);
@@ -75,7 +75,7 @@ public final class PrimitiveTerrainVisibilityAdapterTest {
                 "(Ljava/lang/Object;Ljava/util/Queue;Ljava/lang/Object;Ljava/lang/Object;IZZILnet/minecraft/entity/Entity;D)V"));
             assertEquals(0,countCalls(transformed,PrimitiveTerrainVisibilityAdapter.BRIDGE,"tryTraverse",
                 "(Ljava/lang/Object;Ljava/util/Queue;Ljava/lang/Object;Ljava/lang/Object;IZZIZ)Z"));
-            assertEquals(0,countCallsInMethod(transformed,"func_174970_a","java/util/Deque","poll","()Ljava/lang/Object;"));
+            assertEquals(1,countCallsInMethod(transformed,"func_174970_a","java/util/Deque","poll","()Ljava/lang/Object;"));
             assertEquals(0,countCallsInMethod(transformed,"func_174977_a",ModernTerrainAdapter.CONTAINER,"func_178002_a",
                 "(Lnet/minecraft/client/renderer/chunk/RenderChunk;Lnet/minecraft/util/BlockRenderLayer;)V"));
             assertEquals(0,countCallsInMethod(transformed,"ice$appendRenderInfo","net/optifine/util/ChunkUtils",

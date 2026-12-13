@@ -12,6 +12,7 @@ import dev.rlcraft.ice.optimizer.render.frame.RenderPass;
 import dev.rlcraft.ice.optimizer.render.texture.AnimationTextureCommandQueue;
 import dev.rlcraft.ice.optimizer.render.texture.LwjglAnimatedTextureUploadStream;
 import dev.rlcraft.ice.optimizer.render.texture.LwjglAnimatedTextureUploadStream.FlushResult;
+import dev.rlcraft.ice.optimizer.render.texture.NativeAnimationBatch;
 import dev.rlcraft.ice.optimizer.render.texture.SpriteVisibilityTracker;
 import dev.rlcraft.ice.optimizer.runtime.MonotonicTokenCounter;
 import java.lang.reflect.InvocationTargetException;
@@ -23,6 +24,7 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 /** Same-thread TextureMap scope with exact custom-sprite barriers and fallback. */
 public final class AnimatedTextureUploadBridge {
     private static final String MODULE = "modern-texture-stream";
+    private static final boolean NATIVE_BATCH = Boolean.getBoolean("ice.atlasBatch");
     private static final AtomicLong NEXT_TOKEN = new AtomicLong(1L);
     private static final int MAX_DEPTH = 8;
     private static final ThreadLocal<State> STATE = new ThreadLocal<State>() {
@@ -31,6 +33,10 @@ public final class AnimatedTextureUploadBridge {
     private static volatile boolean coreBridgeInstalled;
 
     private AnimatedTextureUploadBridge() {
+    }
+
+    public static boolean nativeBatchRequested() {
+        return NATIVE_BATCH && dev.rlcraft.ice.early.EarlyRendererOwnership.hasNativeTerrainRenderer();
     }
 
     public static synchronized boolean installCoreBridge() {
@@ -86,6 +92,7 @@ public final class AnimatedTextureUploadBridge {
             // the exact legacy path; it cannot safely reuse its old mirror.
             parent.modern = false;
             parent.visibilityModern = false;
+            parent.nativeBatch = null;
         }
         Scope scope = state.scopes[state.depth++];
         scope.reset(token);
@@ -97,6 +104,12 @@ public final class AnimatedTextureUploadBridge {
                 return token;
             }
             ModernRendererRuntime runtime = candidate;
+            if (runtime == null && parent == null && nativeBatchRequested()
+                && OptimizerBridge.isEnabled(OptimizationModule.FOAMFIX_TEXTURE_UPLOAD.ordinal())
+                && OptifineTextureMode.singleAtlas()) {
+                if (state.nativeBatch == null) state.nativeBatch = new NativeAnimationBatch();
+                scope.nativeBatch = state.nativeBatch;
+            }
             LwjglAnimatedTextureUploadStream uploader = runtime == null
                 ? null : runtime.animatedTextures();
             if (runtime == null || uploader == null) return token;
@@ -152,6 +165,8 @@ public final class AnimatedTextureUploadBridge {
         scope.captureLevels = false;
         scope.eligible = sprite != null
             && (sprite.getClass() == TextureAtlasSprite.class || reviewedFoamFix);
+        scope.nativeSprite = reviewedFoamFix && scope.nativeBinds == 1;
+        if (!scope.nativeSprite && scope.nativeBatch != null) scope.nativeBatch.flush();
         if (scope.eligible && scope.tracker != null
             && scope.atlasTextureId > 0
             && scope.runtime != null
@@ -177,6 +192,7 @@ public final class AnimatedTextureUploadBridge {
         Scope scope = state.current();
         if (scope == null || state.overflow != 0) return;
         commitCaptured(scope);
+        scope.nativeSprite = false;
         scope.inSprite = false;
         scope.eligible = false;
         scope.currentSprite = null;
@@ -189,6 +205,10 @@ public final class AnimatedTextureUploadBridge {
         State state = STATE.get();
         Scope scope = state.current();
         if (scope == null || state.overflow != 0) return;
+        if (scope.nativeBatch != null) {
+            scope.nativeBatch.flush();
+            if (++scope.nativeBinds > 1 || scope.inSprite) scope.nativeBatch = null;
+        }
         if (scope.inSprite) {
             flushForCoreBoundary(scope);
             scope.modern = false;
@@ -292,6 +312,20 @@ public final class AnimatedTextureUploadBridge {
         return true;
     }
 
+    public static boolean tryNativeLevel(int mip, int[] pixels, int width, int height, int x, int y,
+                                         boolean blur, boolean clamp, boolean mipFilter) {
+        if (!NATIVE_BATCH) return false;
+        State state = STATE.get();
+        Scope scope = state.current();
+        return scope != null && scope.nativeBatch != null && state.overflow == 0 && scope.nativeSprite
+            && scope.nativeBatch.offer(mip, pixels, width, height, x, y, blur, clamp, mipFilter);
+    }
+
+    public static String nativeMetrics() {
+        NativeAnimationBatch batch = STATE.get().nativeBatch;
+        return batch == null ? "inactive" : batch.metrics();
+    }
+
     private static void commitCaptured(Scope scope) {
         scope.captureLevels = false;
         int count = scope.capturedCount;
@@ -373,6 +407,7 @@ public final class AnimatedTextureUploadBridge {
     }
 
     private static void flush(Scope scope) {
+        if (scope != null && scope.nativeBatch != null) scope.nativeBatch.flush();
         if (scope == null || scope.uploader == null || !scope.modern) return;
         FlushResult result;
         try {
@@ -587,6 +622,7 @@ public final class AnimatedTextureUploadBridge {
         private final Scope[] scopes = new Scope[MAX_DEPTH];
         private int depth;
         private int overflow;
+        private NativeAnimationBatch nativeBatch;
 
         private State() {
             for (int i = 0; i < scopes.length; i++) scopes[i] = new Scope();
@@ -618,6 +654,9 @@ public final class AnimatedTextureUploadBridge {
         private boolean persistent;
         private boolean visibilityModern;
         private boolean spriteRegistered;
+        private NativeAnimationBatch nativeBatch;
+        private int nativeBinds;
+        private boolean nativeSprite;
         private long passToken;
 
         private void reset(long token) {
@@ -630,6 +669,8 @@ public final class AnimatedTextureUploadBridge {
             persistent = false;
             visibilityModern = false;
             spriteRegistered = false;
+            nativeBinds = 0;
+            nativeSprite = false;
             passToken = 0L;
             runtime = null;
             uploader = null;
@@ -651,6 +692,8 @@ public final class AnimatedTextureUploadBridge {
             inSprite = false;
             eligible = false;
             spriteRegistered = false;
+            nativeBatch = null;
+            nativeSprite = false;
         }
 
         private void closePass() {
@@ -665,6 +708,35 @@ public final class AnimatedTextureUploadBridge {
                         FatalErrors.rethrowIfFatal(reportingFailure);
                     }
                 }
+            }
+        }
+    }
+
+    private static final class OptifineTextureMode {
+        private static final java.lang.reflect.Method[] CHECKS = checks();
+
+        private static java.lang.reflect.Method[] checks() {
+            try {
+                Class<?> config = Class.forName("Config", false, AnimatedTextureUploadBridge.class.getClassLoader());
+                return new java.lang.reflect.Method[] {
+                    config.getMethod("isShaders"), config.getMethod("isMultiTexture")
+                };
+            } catch (ClassNotFoundException vanilla) {
+                return new java.lang.reflect.Method[0];
+            } catch (ReflectiveOperationException | LinkageError unsupported) {
+                return null;
+            }
+        }
+
+        static boolean singleAtlas() {
+            if (CHECKS == null) return false;
+            try {
+                for (java.lang.reflect.Method check : CHECKS) {
+                    if (!Boolean.FALSE.equals(check.invoke(null))) return false;
+                }
+                return true;
+            } catch (ReflectiveOperationException | LinkageError unsupported) {
+                return false;
             }
         }
     }

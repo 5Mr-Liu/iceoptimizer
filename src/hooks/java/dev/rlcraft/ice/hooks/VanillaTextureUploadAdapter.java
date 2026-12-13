@@ -72,6 +72,16 @@ final class VanillaTextureUploadAdapter implements OptimizerBytecodeAdapter {
         requireLoad(wrap, 7);
         if (previousCode(wrap) != blur) throw changed("setup span");
         LabelNode afterSetup = new LabelNode();
+        if (Boolean.getBoolean("ice.atlasBatch")) {
+            LabelNode originalSetup = new LabelNode();
+            InsnList claim = new InsnList();
+            for (int slot = 0; slot < 9; slot++) claim.add(new VarInsnNode(slot == 1 ? Opcodes.ALOAD : Opcodes.ILOAD, slot));
+            claim.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE, "tryNativeLevel", "(I[IIIIIZZZ)Z", false));
+            claim.add(new JumpInsnNode(Opcodes.IFEQ, originalSetup));
+            claim.add(new InsnNode(Opcodes.RETURN));
+            claim.add(originalSetup);
+            upload.instructions.insertBefore(filterBlur, claim);
+        }
         InsnList guard = new InsnList();
         guard.add(new VarInsnNode(Opcodes.ILOAD, 0));
         guard.add(new VarInsnNode(Opcodes.ILOAD, 6));

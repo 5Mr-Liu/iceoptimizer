@@ -100,6 +100,12 @@ public final class FoamFixUploadBridge {
             mipLevel, data, width, height, originX, originY, linearFiltering, clamped, mipFiltering);
     }
 
+    public static boolean tryNativeLevel(int mip, int[] pixels, int width, int height, int x, int y,
+                                         boolean blur, boolean clamp, boolean mipFilter) {
+        return dev.rlcraft.ice.optimizer.compat.texture.AnimatedTextureUploadBridge.tryNativeLevel(
+            mip, pixels, width, height, x, y, blur, clamp, mipFilter);
+    }
+
     public static boolean tryUpload(int maxMips, int[][] data, int width, int height, int originX, int originY,
                                     boolean linearFiltering, boolean clamped, boolean mipFiltering) {
         if (!OptimizerBridge.isEnabled(MODULE_ORDINAL) || data == null

@@ -204,6 +204,13 @@ final class PrimitiveTerrainVisibilityAdapter implements OptimizerBytecodeAdapte
 
         if (dev.rlcraft.ice.early.EarlyRendererOwnership.hasNativeTerrainRenderer()) {
             InsnList nativeTraversal = new InsnList();
+            LabelNode optifineTraversal = new LabelNode();
+            if (shape.optifine) {
+                // A shader pack uses OptiFine's camera, fog and back-face rules.
+                nativeTraversal.add(new MethodInsnNode(Opcodes.INVOKESTATIC,
+                    "Config", "isShaders", "()Z", false));
+                nativeTraversal.add(new JumpInsnNode(Opcodes.IFNE, optifineTraversal));
+            }
             nativeTraversal.add(new VarInsnNode(Opcodes.ALOAD, 0));
             nativeTraversal.add(new VarInsnNode(Opcodes.ALOAD, queueLocal));
             nativeTraversal.add(new VarInsnNode(Opcodes.ALOAD, originLocal));
@@ -219,12 +226,18 @@ final class PrimitiveTerrainVisibilityAdapter implements OptimizerBytecodeAdapte
             nativeTraversal.add(new MethodInsnNode(Opcodes.INVOKESTATIC,
                 NativeTerrainFrameAdapter.VISIBILITY, "traverse",
                 "(Ljava/lang/Object;Ljava/util/Queue;Ljava/lang/Object;Ljava/lang/Object;IZZILnet/minecraft/entity/Entity;D)V", false));
+            if (shape.optifine) {
+                nativeTraversal.add(new JumpInsnNode(Opcodes.GOTO, loopExit));
+                nativeTraversal.add(optifineTraversal);
+            }
             setup.instructions.insertBefore(queueLoadNode, nativeTraversal);
-            AbstractInsnNode instruction = queueLoadNode;
-            while (instruction != loopExit) {
-                AbstractInsnNode next = instruction.getNext();
-                setup.instructions.remove(instruction);
-                instruction = next;
+            if (!shape.optifine) {
+                AbstractInsnNode instruction = queueLoadNode;
+                while (instruction != loopExit) {
+                    AbstractInsnNode next = instruction.getNext();
+                    setup.instructions.remove(instruction);
+                    instruction = next;
+                }
             }
             // Locals spanning the removed loop are debug metadata, not runtime state.
             if (setup.localVariables != null) setup.localVariables.clear();

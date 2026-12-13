@@ -3,6 +3,7 @@ package dev.rlcraft.ice.hooks;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -24,6 +25,9 @@ public class PlayerSkullRendererAdapterTest {
         "net/minecraft/client/renderer/tileentity/TileEntitySkullRenderer.class";
     private static final String MAPPED_SHA256 =
         "2f809f39d68f445751253a688cd40bdf2adc08c7fab0e20490dee56833ba2efd";
+    // Forge 2860 stable_39 from the binary mapping path, checked against the SRG renderer.
+    private static final String MAPPED_BINARY_SHA256 =
+        "2c8a35d29dd1c2ca2777d43cf87db185c2899a882ba366009a94a8341e87c2a8";
     private static final String SRG_SHA256 =
         "72f4e1f4ae5485bcc73ed6b82d3f6554a5cbd3dae356d7edb288e4b128d6fe8d";
     private static final String BRIDGE_DESCRIPTOR =
@@ -34,7 +38,9 @@ public class PlayerSkullRendererAdapterTest {
         InputStream input = getClass().getClassLoader().getResourceAsStream(ENTRY);
         assertNotNull(input);
         byte[] original = readFully(input);
-        assertEquals(MAPPED_SHA256, CoreClassFingerprint.sha256(original));
+        String fingerprint = CoreClassFingerprint.sha256(original);
+        assertTrue("Unexpected mapped renderer " + fingerprint,
+            MAPPED_SHA256.equals(fingerprint) || MAPPED_BINARY_SHA256.equals(fingerprint));
         verifyTransformation(original);
     }
 

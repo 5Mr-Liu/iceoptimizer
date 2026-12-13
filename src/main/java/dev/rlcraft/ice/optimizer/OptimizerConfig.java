@@ -269,6 +269,8 @@ public final class OptimizerConfig {
 
         @Config.Comment("Clear only the requested biome-layer rectangle in OTG's reused arrays; retain the original pool and synchronization.")
         public boolean otgBiomeArrayClear = true;
+        @Config.Comment("Index eligible island rules in the audited OTG v9.7-indev layer.")
+        public boolean otgIsleIndex = true;
 
         @Config.Comment("Reuse exact IvToolkit field values at repeated coordinates within one Recurrent Complex cloud build.")
         public boolean recurrentCloudField = true;

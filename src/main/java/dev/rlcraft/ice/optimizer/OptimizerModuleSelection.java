@@ -87,6 +87,7 @@ final class OptimizerModuleSelection {
             case OTG_CONFIG_PARSER: return source.otgConfigParser;
             case OTG_BO4_LAYOUT: return source.otgBo4Layout;
             case OTG_BIOME_ARRAY_CLEAR: return source.otgBiomeArrayClear;
+            case OTG_ISLE_INDEX: return source.otgIsleIndex;
             case RECURRENT_CLOUD_FIELD: return source.recurrentCloudField;
             case RECURRENT_VALUE_WORKSPACE: return source.recurrentValueWorkspace;
             case OTG_SYNC_FILE_CACHE: return source.otgSynchronousFileCache;

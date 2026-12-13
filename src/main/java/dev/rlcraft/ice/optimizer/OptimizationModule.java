@@ -142,7 +142,8 @@ public enum OptimizationModule {
     LYCANITES_EQUIPMENT_READ("lycanites-equipment-read", "Lycanites 装备部件单次解析", true),
     TRINKETS_STATE_NBT("trinkets-state-nbt", "Trinkets 状态编码复用", true),
     CAPABILITY_STATE_NBT("capability-state-nbt", "已知能力直接状态比较与复制编码", true),
-    TRINKETS_SYNC_DELTA("trinkets-sync-delta", "Trinkets 有序状态差量同步", true);
+    TRINKETS_SYNC_DELTA("trinkets-sync-delta", "Trinkets 有序状态差量同步", true),
+    OTG_ISLE_INDEX("otg-isle-index", "OTG 岛屿生物群系候选索引", true);
 
     private static final Map<String, OptimizationModule> MODULES_BY_ID;
     private static final Map<String, OptimizationModule> MODULES_BY_ENUM_NAME;

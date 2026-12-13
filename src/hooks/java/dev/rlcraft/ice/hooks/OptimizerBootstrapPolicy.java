@@ -67,6 +67,12 @@ final class OptimizerBootstrapPolicy {
     }
 
     static boolean shouldInstall(TargetSpec target) {
+        if (target.adapterId.equals("framebuffer-reuse")) {
+            String mode = System.getProperty("ice.framebufferReuse");
+            return "on".equals(mode) || "observe".equals(mode);
+        }
+        if (EarlyRendererOwnership.hasNativeTerrainRenderer() && Boolean.getBoolean("ice.atlasBatch")
+            && target.adapterId.equals("modern-animation-texture-map")) return true;
         if (target.adapterId.equals("native-terrain-vbo-selection"))
             return EarlyRendererOwnership.hasNativeTerrainRenderer();
         if (EarlyRendererOwnership.hasNativeTerrainRenderer()

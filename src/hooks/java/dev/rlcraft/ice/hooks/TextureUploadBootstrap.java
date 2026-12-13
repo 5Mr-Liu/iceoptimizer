@@ -39,7 +39,12 @@ public final class TextureUploadBootstrap {
                 parameters = lookup.findStatic(bridgeType, "allowParameterDeduplication",
                     MethodType.methodType(boolean.class));
             } catch (NoSuchMethodException olderBridge) { }
-            delegate = new Delegate(level, batch, parameters);
+            MethodHandle nativeLevel = null;
+            if (Boolean.getBoolean("ice.atlasBatch")) {
+                try { nativeLevel = lookup.findStatic(bridgeType, "tryNativeLevel", LEVEL_TYPE); }
+                catch (NoSuchMethodException optional) { }
+            }
+            delegate = new Delegate(level, batch, parameters, nativeLevel);
             return true;
         } catch (Throwable incompatibleBridge) {
             HookFatalErrors.rethrowIfFatal(incompatibleBridge);
@@ -77,6 +82,19 @@ public final class TextureUploadBootstrap {
                 return TextureUploadBootstrap.<RuntimeException, Boolean>raise(
                     failedDelegate);
             }
+            return false;
+        }
+    }
+
+    public static boolean tryNativeLevel(int mip, int[] data, int width, int height, int x, int y,
+                                         boolean blur, boolean clamp, boolean mipFilter) {
+        Delegate current = delegate;
+        if (current == null || current.nativeLevel == null) return false;
+        try {
+            return (boolean) current.nativeLevel.invokeExact(mip, data, width, height, x, y, blur, clamp, mipFilter);
+        } catch (Throwable failure) {
+            HookFatalErrors.rethrowIfFatal(failure);
+            if (isUnsafeReplayFailure(failure)) return TextureUploadBootstrap.<RuntimeException, Boolean>raise(failure);
             return false;
         }
     }
@@ -126,11 +144,13 @@ public final class TextureUploadBootstrap {
         private final MethodHandle level;
         private final MethodHandle batch;
         private final MethodHandle parameters;
+        private final MethodHandle nativeLevel;
 
-        private Delegate(MethodHandle level, MethodHandle batch, MethodHandle parameters) {
+        private Delegate(MethodHandle level, MethodHandle batch, MethodHandle parameters, MethodHandle nativeLevel) {
             this.level = level;
             this.batch = batch;
             this.parameters = parameters;
+            this.nativeLevel = nativeLevel;
         }
     }
 }

@@ -47,6 +47,7 @@ public final class ClientOptimizerController implements IResourceManagerReloadLi
     public void preInit(File gameDirectory) {
         ClientOptimizerRuntime.INSTANCE.initialize(gameDirectory);
         FoamFixUploadBridge.installCoreBridge();
+        if (AnimatedTextureUploadBridge.nativeBatchRequested()) AnimatedTextureUploadBridge.installCoreBridge();
         if (!dev.rlcraft.ice.early.EarlyRendererOwnership.hasDedicatedTerrainRenderer()) {
             AnimatedTextureUploadBridge.installCoreBridge();
             AnimatedTextureVisibilityBridge.installCoreBridge();

@@ -15,6 +15,7 @@ final class OptimizerAdapterRegistry {
         adapters.put("native-terrain-vbo-selection", new NativeTerrainVboSelectionAdapter());
         adapters.put("foamfix-pbo-upload", new FoamFixTextureUploadAdapter());
         adapters.put("vanilla-texture-parameters", new VanillaTextureUploadAdapter());
+        adapters.put("framebuffer-reuse", new FramebufferReuseAdapter());
         adapters.put("optifine-dynamic-lights", new OptifineDynamicLightsAdapter(
             OptifineDynamicLightsAdapter.Part.LIGHTS));
         adapters.put("optifine-dynamic-light-access", new OptifineDynamicLightsAdapter(
@@ -94,6 +95,7 @@ final class OptimizerAdapterRegistry {
         adapters.put("otg-bo4-column-layout", new OtgBo4ConfigAdapter());
         adapters.put("otg-bo4-column-order", new OtgBo4ColumnOrderAdapter());
         adapters.put("otg-biome-array-clear", new OtgArrayClearAdapter());
+        adapters.put("otg-isle-index", new OtgIsleIndexAdapter());
         adapters.put("recurrent-cloud-field", new RecurrentCloudFieldAdapter());
         adapters.put("recurrent-value-workspace", new RecurrentValueWorkspaceAdapter());
         adapters.put("otg-comma-parser", new OtgStringHelperAdapter());
