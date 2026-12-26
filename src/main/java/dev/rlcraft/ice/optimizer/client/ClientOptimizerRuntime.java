@@ -69,6 +69,9 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
         cacheBudget = new CacheBudget(config.getHeapCacheBudgetBytes(), config.getDirectCacheBudgetBytes(), config.getGpuCacheBudgetBytes());
         if (!config.usesExternalTerrainRenderer() && !config.usesNativeTerrainRenderer()) {
             modernRenderer = new ModernRendererRuntime(epochs, cacheBudget);
+        } else {
+            // No frame drain will consume meshes captured before configuration.
+            ModelMeshCaptureBridge.reset();
         }
         if (config.usesNativeTerrainRenderer()) nativeTerrainPause = new NativeTerrainPauseLifecycle();
         SkullProfileBridge.configure(config.isIncompletePlayerSkullProfileLookupAllowed(),
@@ -180,7 +183,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void resourcesReloaded() {
         if (epochs == null) return;
-        NativeTerrainRenderer.reset(true);
+        NativeTerrainRenderer.invalidateMeshes(true);
         epochs.invalidateResources();
         resetResourceCaptureBridges();
         ModernRendererRuntime renderer = modernRenderer;
@@ -188,9 +191,9 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
         discardStaleWorkerTasks();
     }
 
-    public void atlasChanged() {
+    public void atlasChanged(boolean blockAtlas) {
         if (epochs == null) return;
-        NativeTerrainRenderer.reset(true);
+        if (blockAtlas) NativeTerrainRenderer.invalidateMeshes(true);
         epochs.invalidateResources();
         epochs.invalidateAtlas();
         epochs.invalidateShaderPermutation();
@@ -202,7 +205,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void modelsChanged() {
         if (epochs == null) return;
-        NativeTerrainRenderer.reset(true);
+        NativeTerrainRenderer.invalidateMeshes(true);
         epochs.invalidateResources();
         resetResourceCaptureBridges();
         ModernRendererRuntime renderer = modernRenderer;
@@ -212,7 +215,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void glContextReset() {
         if (epochs == null) return;
-        NativeTerrainRenderer.reset(false);
+        NativeTerrainRenderer.invalidateMeshes(false);
         long oldGeneration = epochs.currentGlContextGeneration();
         epochs.invalidateGlContext();
         FoamFixUploadBridge.contextLost(oldGeneration);
@@ -227,7 +230,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void shaderPackChanged() {
         if (epochs == null) return;
-        NativeTerrainRenderer.reset(true);
+        NativeTerrainRenderer.invalidateMeshes(true);
         epochs.invalidateShaderPack();
         epochs.invalidateShaderPermutation();
         OptifineShaderSourceBridge.reset();
@@ -252,7 +255,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void vertexFormatChanged() {
         if (epochs == null) return;
-        NativeTerrainRenderer.reset(true);
+        NativeTerrainRenderer.invalidateMeshes(true);
         epochs.invalidateVertexFormat();
         ModelMeshCaptureBridge.reset();
         ModernRendererRuntime renderer = modernRenderer;
@@ -364,6 +367,11 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public ModernRendererRuntime modernRenderer() {
         return modernRenderer;
+    }
+
+    /** Early display lists can be compiled before the renderer is selected. */
+    public boolean acceptsModelMeshCaptures() {
+        return !initialized || modernRenderer != null;
     }
 
     private ChunkRenderStatus safeChunkRenderStatus() {

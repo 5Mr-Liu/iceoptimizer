@@ -196,7 +196,7 @@ final class NativeTerrainGl43 extends NativeTerrainBackend {
         // buffer. An unchanged command suffix remains resident on camera moves.
         commands.ensure(bytes);
         pages.uploadCommands(submissions, commands);
-        commandData.uploaded(words, bytes);
+        commandData.uploaded(words, bytes, changed);
     }
 
     @Override void delete() {

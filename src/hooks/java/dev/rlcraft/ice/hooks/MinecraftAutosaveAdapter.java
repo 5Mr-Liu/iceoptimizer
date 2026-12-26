@@ -62,6 +62,14 @@ final class MinecraftAutosaveAdapter implements OptimizerBytecodeAdapter {
             }
         }
         if (replaced != 1) throw new IllegalStateException("world chunk-save call changed");
+        // Server stop and dimension unload call WorldServer.flush, which normally
+        // goes directly to the save handler without visiting the chunk provider.
+        MethodNode flush = method(node, "func_73041_k", "()V");
+        InsnList close = new InsnList();
+        close.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        close.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE, "beforeWorldFlush",
+            "(L" + WORLD + ";)V", false));
+        flush.instructions.insert(close);
     }
     private static int invocationIntent(MethodNode method) {
         int local = method.maxLocals++;

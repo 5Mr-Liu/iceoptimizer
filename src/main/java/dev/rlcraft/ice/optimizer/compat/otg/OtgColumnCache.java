@@ -14,12 +14,22 @@ public final class OtgColumnCache extends FifoMap<Long, LocalMaterialData[]> {
     @Override public LocalMaterialData[] get(Object key) {
         return OptimizerBridge.isEnabled("otg-column-queries") ? super.get(key) : null;
     }
-    public static Long key(int x, int z) { return Long.valueOf(pack(x, z)); }
-    private static long pack(int x, int z) { return ((long) x << 32) | (z & 0xffffffffL); }
-    private static Long chunkKey(long column) { return key((int) (column >> 32) >> 4, (int) column >> 4); }
+    public static Long key(int x, int z) {
+        return Long.valueOf(((long) x << 32) | (mixZ(z) & 0xffffffffL));
+    }
+    private static int mixZ(int z) {
+        // Long.hashCode folds the halves with XOR. HashMap folds the top 16 bits again,
+        // so these shifts spread Z across 32-wide rows and break ties along X == Z.
+        // Only high bits change, making the same operation its own inverse.
+        return z ^ (z << 21) ^ (z << 17);
+    }
+    private static Long chunkKey(long column) {
+        return key((int) (column >> 32) >> 4, mixZ((int) column) >> 4);
+    }
     @Override public LocalMaterialData[] put(Long key, LocalMaterialData[] value) {
-        Set<Long> columns = byChunk.get(chunkKey(key.longValue()));
-        if (columns == null) { columns = new HashSet<Long>(); byChunk.put(chunkKey(key.longValue()), columns); }
+        Long chunk = chunkKey(key.longValue());
+        Set<Long> columns = byChunk.get(chunk);
+        if (columns == null) { columns = new HashSet<Long>(); byChunk.put(chunk, columns); }
         columns.add(key);
         return super.put(key, value);
     }

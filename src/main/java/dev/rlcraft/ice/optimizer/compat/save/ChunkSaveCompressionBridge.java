@@ -4,7 +4,6 @@ import dev.rlcraft.ice.optimizer.FatalErrors;
 import dev.rlcraft.ice.optimizer.OptimizationModule;
 import dev.rlcraft.ice.optimizer.bridge.OptimizerBridge;
 import java.io.BufferedOutputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -12,6 +11,8 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Arrays;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
@@ -59,13 +60,65 @@ public final class ChunkSaveCompressionBridge {
     private ChunkSaveCompressionBridge() {
     }
 
+    /** Forge and Fermium's MC-119971 redirect both publish into this one per-loader map. */
+    public static ConcurrentMap<Object, Object> newPendingMap() {
+        return new PendingMap();
+    }
+
+    private static final class PendingMap extends ConcurrentHashMap<Object, Object> {
+        private static final long serialVersionUID = 1L;
+
+        @Override public synchronized Object put(Object position, Object value) {
+            if (value == null) throw new NullPointerException("snapshot");
+            NBTTagCompound previous = (NBTTagCompound) get(position);
+            if (previous == null) return publish(this, position, value);
+            if (previous == value) return previous;
+
+            // A worker that has not started can take the newest version in place.
+            // Once it starts, stop speculating on this hot key. The final snapshot
+            // uses the regular writer when polled. Never retarget a claimed write.
+            NBTTagCompound snapshot = (NBTTagCompound) value;
+            CompressionTask reused = replaceQueued(previous, snapshot);
+            try {
+                return super.put(position, snapshot);
+            } catch (Throwable failure) {
+                if (reused != null) cancel(snapshot, reused);
+                throw failure;
+            }
+        }
+
+        Object putFirst(Object position, Object value) {
+            return super.put(position, value);
+        }
+    }
+
+    private static CompressionTask replaceQueued(NBTTagCompound previous, NBTTagCompound latest) {
+        CompressionTask old;
+        synchronized (LOCK) {
+            old = TASKS.remove(previous);
+            if (old == null) return null;
+            if (OptimizerBridge.isEnabled(MODULE) && !TASKS.containsKey(latest) && old.retarget(latest)) {
+                TASKS.put(latest, old);
+                return old;
+            }
+        }
+        old.discard();
+        return null;
+    }
+
     /** Registers ownership before vanilla makes the snapshot visible to FILE_IO. */
     public static Object publish(Map<Object, Object> pending, Object position, Object value) {
         NBTTagCompound snapshot = (NBTTagCompound) value;
         CompressionTask task = register(snapshot);
         Object previous;
         try {
-            previous = pending.put(position, snapshot);
+            // Only publication and retirement share this short critical section.
+            // Neither compression nor the region write can block the producer.
+            synchronized (pending) {
+                previous = pending instanceof PendingMap
+                    ? ((PendingMap) pending).putFirst(position, snapshot)
+                    : pending.put(position, snapshot);
+            }
         } catch (Throwable error) {
             cancel(snapshot, task);
             throw error;
@@ -77,6 +130,18 @@ public final class ChunkSaveCompressionBridge {
         return previous;
     }
 
+    /** A newer, even byte-for-byte equal, snapshot may already own this position. */
+    public static void retire(Map<?, ?> pending, Object position, Object written) {
+        synchronized (pending) {
+            if (pending.get(position) == written) pending.remove(position);
+        }
+    }
+
+    /** Loading a queued chunk must not hand the writer's arrays to mutable game state. */
+    public static NBTTagCompound copyForLoad(NBTTagCompound snapshot) {
+        return snapshot == null ? null : snapshot.copy();
+    }
+
     /** Also used by isolated pipeline tests; production registers through publish. */
     public static void schedule(NBTTagCompound snapshot) {
         submit(register(snapshot));
@@ -86,7 +151,7 @@ public final class ChunkSaveCompressionBridge {
         if (snapshot == null || !OptimizerBridge.isEnabled(MODULE)) return null;
         synchronized (LOCK) {
             if (TASKS.containsKey(snapshot) || TASKS.size() >= MAX_TRACKED_TASKS) return null;
-            CompressionTask task = new CompressionTask(snapshot, generation, 0);
+            CompressionTask task = new CompressionTask(snapshot, generation);
             TASKS.put(snapshot, task);
             return task;
         }
@@ -96,7 +161,15 @@ public final class ChunkSaveCompressionBridge {
         if (task == null || task.discarded) return;
         try {
             ThreadPoolExecutor pool;
-            synchronized (LOCK) { pool = ensureExecutorLocked(); }
+            synchronized (LOCK) {
+                // A pause/reset can land between registration and the pending map put.
+                pool = task.taskGeneration == generation && OptimizerBridge.isEnabled(MODULE)
+                    ? ensureExecutorLocked() : null;
+            }
+            if (pool == null) {
+                cancel(task.snapshot, task);
+                return;
+            }
             pool.execute(task);
             observeExecutor(false, false);
         } catch (RejectedExecutionException saturated) {
@@ -132,17 +205,20 @@ public final class ChunkSaveCompressionBridge {
             task = TASKS.remove(snapshot);
         }
         if (task == null) return false;
+        CompressedResult result = null;
+        boolean written = false;
         try {
             boolean waitedForCompression = !task.isDone();
             task.await();
             observeExecutor(waitedForCompression, false);
-            CompressedResult result = task.result();
+            result = task.takeResult();
             if (result == null) return false;
             RegionFile region = RegionFileCache.createOrLoadRegionFile(
                 saveDirectory, position.x, position.z);
             if (!(region instanceof RegionFileRawWriteAccessor)) return false;
             ((RegionFileRawWriteAccessor) region).ice$writeCompressed(
                 position.x & 31, position.z & 31, result.bytes, result.length);
+            written = true;
             if (!ACTIVATED.get() && ACTIVATED.compareAndSet(false, true)) {
                 OptimizerBridge.activate(MODULE,
                     "区块 NBT 已在有界专用 Worker 并行压缩，并由原 FILE_IO 顺序写盘");
@@ -152,13 +228,17 @@ public final class ChunkSaveCompressionBridge {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return false;
-        } catch (RuntimeException error) {
+        } catch (RuntimeException | LinkageError error) {
+            // A failed optional path must leave the original writer a chance to save.
+            // Do not replay an already completed write if only telemetry failed.
+            FatalErrors.rethrowIfFatal(error);
             OptimizerBridge.failure(MODULE, error);
-            throw error;
+            return written;
         } catch (Error error) {
             OptimizerBridge.failure(MODULE, error);
             throw error;
         } finally {
+            if (result != null) result.release();
             task.discard();
         }
     }
@@ -224,13 +304,12 @@ public final class ChunkSaveCompressionBridge {
 
     static byte[] compressForTest(NBTTagCompound value) throws IOException {
         CompressedResult result = compress(value);
-        byte[] copy = new byte[result.length];
-        System.arraycopy(result.bytes, 0, copy, 0, result.length);
-        return copy;
+        try { return Arrays.copyOf(result.bytes, result.length); }
+        finally { result.release(); }
     }
 
     static boolean discardedTaskCompletesForTest() throws InterruptedException {
-        CompressionTask task = new CompressionTask(new NBTTagCompound(), generation, 0);
+        CompressionTask task = new CompressionTask(new NBTTagCompound(), generation);
         task.discard();
         return task.completed.await(0L, TimeUnit.NANOSECONDS);
     }
@@ -282,14 +361,17 @@ public final class ChunkSaveCompressionBridge {
     }
 
     private static CompressedResult compress(NBTTagCompound snapshot) throws IOException {
-        BoundedByteArrayOutputStream bytes = new BoundedByteArrayOutputStream(
-            COMPRESSION_BUFFER_BYTES, MAX_COMPRESSED_CHUNK_BYTES);
-        PooledDeflaterOutputStream compressed = pooledDeflaterStream(bytes);
-        try (DataOutputStream data = new DataOutputStream(
-            new BorrowedBufferedOutputStream(compressed, compressed.inputBuffer()))) {
-            CompressedStreamTools.write(snapshot, data);
+        ChunkOutput bytes = new ChunkOutput();
+        try {
+            PooledDeflaterOutputStream compressed = pooledDeflaterStream(bytes);
+            try (DataOutputStream data = new DataOutputStream(
+                new BorrowedBufferedOutputStream(compressed, compressed.inputBuffer()))) {
+                CompressedStreamTools.write(snapshot, data);
+            }
+            return bytes.takeResult();
+        } finally {
+            bytes.release();
         }
-        return new CompressedResult(bytes.buffer(), bytes.length());
     }
 
     private static PooledDeflaterOutputStream pooledDeflaterStream(OutputStream output) {
@@ -376,48 +458,50 @@ public final class ChunkSaveCompressionBridge {
         private volatile boolean discarded;
         private volatile CompressedResult result;
         private boolean running;
-        private int reservedBytes;
 
-        private CompressionTask(NBTTagCompound snapshot, long taskGeneration, int reservedBytes) {
+        private CompressionTask(NBTTagCompound snapshot, long taskGeneration) {
             this.snapshot = snapshot;
             this.taskGeneration = taskGeneration;
-            this.reservedBytes = reservedBytes;
+        }
+
+        private synchronized boolean retarget(NBTTagCompound latest) {
+            if (running || discarded || isDone()) return false;
+            snapshot = latest;
+            return true;
         }
 
         @Override public void run() {
+            NBTTagCompound value;
             synchronized (this) {
                 if (discarded || running || completed.getCount() == 0L) return;
-                // Reserve on dequeue, not publication: queued saves do not occupy
-                // 16 MiB each. Completed saves retain only their actual buffer.
-                // Refusing before serialization cannot cause duplicate compression.
-                if (!reserveResultBytes(MAX_COMPRESSED_CHUNK_BYTES)) {
-                    snapshot = null;
-                    completed.countDown();
-                    return;
-                }
-                reservedBytes = MAX_COMPRESSED_CHUNK_BYTES;
                 running = true;
+                value = snapshot;
             }
+            CompressedResult compressed = null;
             try {
-                NBTTagCompound value = snapshot;
                 if (!discarded && value != null) {
-                    CompressedResult compressed = compress(value);
+                    compressed = compress(value);
                     boolean current;
                     synchronized (LOCK) {
                         current = !discarded && taskGeneration == generation;
                     }
-                    publish(compressed, current);
+                    synchronized (this) {
+                        if (current && !discarded) {
+                            result = compressed;
+                            compressed = null;
+                        }
+                    }
                 }
             } catch (OutputLimitException expectedLargeChunk) {
-                // Extended/oversized chunks retain vanilla's original stream.
+                // Oversized chunks and result-budget pressure use the original stream.
             } catch (Throwable error) {
                 FatalErrors.rethrowIfFatal(error);
                 if (!discarded) OptimizerBridge.failure(MODULE, error);
             } finally {
+                if (compressed != null) compressed.release();
                 synchronized (this) {
                     snapshot = null;
                     running = false;
-                    if (discarded || result == null) releaseReservation();
                     completed.countDown();
                 }
                 observeExecutor(false, false);
@@ -428,15 +512,10 @@ public final class ChunkSaveCompressionBridge {
             completed.await();
         }
 
-        private synchronized void publish(CompressedResult compressed, boolean current) {
-            if (!current || discarded) return;
-            RESULT_BYTES.addAndGet(compressed.reservedBytes - reservedBytes);
-            reservedBytes = compressed.reservedBytes;
-            result = compressed;
-        }
-
-        private synchronized CompressedResult result() {
-            return result;
+        private synchronized CompressedResult takeResult() {
+            CompressedResult owned = result;
+            result = null;
+            return owned;
         }
 
         private boolean isDone() {
@@ -446,17 +525,13 @@ public final class ChunkSaveCompressionBridge {
         private synchronized void discard() {
             discarded = true;
             snapshot = null;
+            if (result != null) result.release();
             result = null;
-            if (!running) releaseReservation();
             // reset()/shutdown() can remove a queued Runnable before run() gets
             // its finally block. Never strand vanilla's FILE_IO fallback.
             completed.countDown();
         }
 
-        private void releaseReservation() {
-            RESULT_BYTES.addAndGet(-reservedBytes);
-            reservedBytes = 0;
-        }
     }
 
     private static final class CompressionThreadFactory implements ThreadFactory {
@@ -655,13 +730,43 @@ public final class ChunkSaveCompressionBridge {
         }
     }
 
-    private static final class BoundedByteArrayOutputStream extends ByteArrayOutputStream {
-        private final int maximum;
-
-        private BoundedByteArrayOutputStream(int initial, int maximum) {
-            super(initial);
-            this.maximum = maximum;
+    /** Power-of-two output buffers. Idle storage is bounded to 8 * (4+8+16+32+64) KiB. */
+    private static final class OutputBuffers {
+        static final int MIN_SIZE = 4096;
+        private static final int CLASSES = 5;
+        @SuppressWarnings("unchecked")
+        private static final ArrayBlockingQueue<byte[]>[] FREE = new ArrayBlockingQueue[CLASSES];
+        static {
+            for (int i = 0; i < CLASSES; i++) FREE[i] = new ArrayBlockingQueue<byte[]>(8);
         }
+
+        private static int index(int size) {
+            return Integer.numberOfTrailingZeros(size) - Integer.numberOfTrailingZeros(MIN_SIZE);
+        }
+
+        static byte[] acquire(int size) {
+            if (!reserveResultBytes(size)) throw new OutputLimitException();
+            try {
+                int slot = index(size);
+                byte[] buffer = slot < CLASSES ? FREE[slot].poll() : null;
+                return buffer == null ? new byte[size] : buffer;
+            } catch (Throwable failure) {
+                RESULT_BYTES.addAndGet(-size);
+                throw failure;
+            }
+        }
+
+        static void release(byte[] buffer) {
+            int slot = index(buffer.length);
+            if (slot < CLASSES) FREE[slot].offer(buffer);
+            RESULT_BYTES.addAndGet(-buffer.length);
+        }
+    }
+
+    /** Charge only acquired storage, including both arrays during a resize. */
+    private static final class ChunkOutput extends OutputStream {
+        private byte[] buf = OutputBuffers.acquire(OutputBuffers.MIN_SIZE);
+        private int count;
 
         @Override public void write(int value) {
             ensureCapacityBounded(1);
@@ -679,33 +784,39 @@ public final class ChunkSaveCompressionBridge {
         }
 
         private void ensureCapacityBounded(int additional) {
-            if (additional < 0 || count > maximum - additional) {
+            if (additional < 0 || count > MAX_COMPRESSED_CHUNK_BYTES - additional) {
                 throw new OutputLimitException();
             }
             int required = count + additional;
             if (required <= buf.length) return;
-            int doubled = buf.length <= maximum / 2 ? buf.length << 1 : maximum;
-            int target = Math.min(maximum, Math.max(required, doubled));
-            buf = Arrays.copyOf(buf, target);
+            int target = Integer.highestOneBit(required - 1) << 1;
+            byte[] grown = OutputBuffers.acquire(target);
+            System.arraycopy(buf, 0, grown, 0, count);
+            OutputBuffers.release(buf);
+            buf = grown;
         }
 
-        private byte[] buffer() {
-            return buf;
+        CompressedResult takeResult() {
+            CompressedResult result = new CompressedResult(buf, count);
+            buf = null;
+            return result;
         }
 
-        private int length() {
-            return count;
+        void release() {
+            if (buf != null) OutputBuffers.release(buf);
         }
     }
 
     private static final class CompressedResult {
         private final byte[] bytes;
         private final int length;
-        private final int reservedBytes;
         private CompressedResult(byte[] bytes, int length) {
             this.bytes = bytes;
             this.length = length;
-            this.reservedBytes = bytes.length;
+        }
+
+        private void release() {
+            OutputBuffers.release(bytes);
         }
     }
 

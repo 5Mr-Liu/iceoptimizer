@@ -3,6 +3,7 @@ package dev.rlcraft.ice.optimizer.compat.save;
 import dev.rlcraft.ice.optimizer.OptimizationModule;
 import dev.rlcraft.ice.optimizer.bridge.OptimizerBridge;
 import java.util.ArrayList;
+import java.util.function.LongSupplier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.IProgressUpdate;
 import net.minecraft.world.MinecraftException;
@@ -17,6 +18,8 @@ public final class AutosaveBridge {
     private static final int MODULE = OptimizationModule.VANILLA_AUTOSAVE_SLICES.ordinal();
     static final int COMPLETION_TICKS = 100;
     static final int CHUNKS_PER_TICK = 24;
+    static final long SLICE_BUDGET_NANOS = 2_000_000L;
+    private static final LongSupplier CLOCK = System::nanoTime;
     private static final ThreadLocal<Object> AUTOMATIC = new ThreadLocal<Object>();
     private AutosaveBridge() { }
     public static boolean isLoaded(Long2ObjectMap<Chunk> chunks, Chunk chunk) {
@@ -58,6 +61,14 @@ public final class AutosaveBridge {
         if (previous == null) AUTOMATIC.remove(); else AUTOMATIC.set(previous);
     }
 
+    /** Drain this world before the save handler waits for global IO and closes region files. */
+    public static void beforeWorldFlush(WorldServer world) {
+        ChunkProviderServer provider = world.getChunkProvider();
+        if (provider == null) return;
+        if (provider instanceof AutosaveAccess) finish((AutosaveAccess) provider);
+        if (provider.chunkLoader instanceof ChunkSaveQueue.Coordinated) provider.flushToDisk();
+    }
+
     public static boolean save(AutosaveAccess provider, boolean all) {
         boolean automatic = takeAutomatic(provider);
         if (all && automatic && OptimizerBridge.isEnabled(MODULE)) {
@@ -69,7 +80,8 @@ public final class AutosaveBridge {
         if (all) {
             // The original complete save visits the current live set itself, including newer changes.
             boolean complete = provider.ice$originalSaveChunks(true);
-            provider.ice$autosaveCursor(null);
+            if (complete) provider.ice$autosaveCursor(null);
+            else finish(provider);
             return complete;
         }
         finish(provider);
@@ -77,25 +89,33 @@ public final class AutosaveBridge {
     }
 
     public static void tick(AutosaveAccess provider) {
+        tick(provider, CLOCK);
+    }
+
+    static void tick(AutosaveAccess provider, LongSupplier clock) {
         Cursor cursor = (Cursor) provider.ice$autosaveCursor();
         if (cursor == null || !provider.ice$canSave()) return;
         if (!OptimizerBridge.isEnabled(MODULE)) { finish(provider); return; }
         int remaining = cursor.chunks.size() - cursor.next;
         int ticksLeft = COMPLETION_TICKS - cursor.ticks;
-        int count = Math.max(CHUNKS_PER_TICK, (remaining + ticksLeft - 1) / ticksLeft);
-        advance(provider, cursor, count);
+        int required = (remaining + ticksLeft - 1) / ticksLeft;
+        advance(provider, cursor, cursor.next + required, clock);
         cursor.ticks++;
     }
 
     /** Flush / explicit incremental saves must finish every accepted snapshot before returning. */
     public static void finish(AutosaveAccess provider) {
         Cursor cursor = (Cursor) provider.ice$autosaveCursor();
-        if (cursor != null) advance(provider, cursor, cursor.chunks.size() - cursor.next);
+        if (cursor != null) advance(provider, cursor, cursor.chunks.size(), CLOCK);
     }
 
-    private static void advance(AutosaveAccess provider, Cursor cursor, int count) {
-        int end = Math.min(cursor.chunks.size(), cursor.next + count);
-        while (cursor.next < end) {
+    private static void advance(AutosaveAccess provider, Cursor cursor, int requiredEnd, LongSupplier clock) {
+        // A complete snapshot and the 100-tick deadline take priority over the soft budget.
+        // A flush requires the entire list, so it never reads the clock.
+        int optionalEnd = Math.min(cursor.chunks.size(), cursor.next + CHUNKS_PER_TICK);
+        long start = requiredEnd < optionalEnd ? clock.getAsLong() : 0L;
+        while (cursor.next < requiredEnd
+                || (cursor.next < optionalEnd && clock.getAsLong() - start < SLICE_BUDGET_NANOS)) {
             Chunk chunk = cursor.chunks.get(cursor.next);
             // An unloaded/replaced chunk was fully saved by vanilla's unload path.
             if (provider.ice$isLoaded(chunk)) {

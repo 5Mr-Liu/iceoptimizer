@@ -56,6 +56,7 @@ public final class OptimizerConfig {
         @Config.RangeInt(min = 16, max = 2048)
         public int heapCacheBudgetMiB = 256;
 
+        @Config.Comment("Limit for ICE caches that reserve direct memory. Native terrain GPU pages use separate storage.")
         @Config.RangeInt(min = 16, max = 2048)
         public int directCacheBudgetMiB = 192;
 

@@ -75,6 +75,7 @@ public final class ModelMeshCaptureBridge {
     }
 
     public static void begin(Object owner) {
+        if (!ClientOptimizerRuntime.INSTANCE.acceptsModelMeshCaptures()) return;
         captureBegins = safeAdd(captureBegins, 1L);
         CaptureState state = CAPTURES.get();
         if (state.overflow != 0 || state.stack.size() >= MAX_CAPTURE_DEPTH) {
@@ -106,6 +107,7 @@ public final class ModelMeshCaptureBridge {
 
     /** Called before each TexturedQuad asks Tessellator to reset its builder. */
     public static void captureQuad(BufferBuilder builder) {
+        if (!ClientOptimizerRuntime.INSTANCE.acceptsModelMeshCaptures()) return;
         CaptureState state = CAPTURES.get();
         if (state.overflow != 0) return;
         Capture capture = state.stack.peek();
@@ -144,6 +146,7 @@ public final class ModelMeshCaptureBridge {
 
     /** Called only after vanilla successfully ended the display list. */
     public static void finish(Object owner) {
+        if (!ClientOptimizerRuntime.INSTANCE.acceptsModelMeshCaptures()) return;
         Capture capture = pop(owner);
         if (capture == null) return;
         int displayList = displayList(owner);
@@ -173,13 +176,14 @@ public final class ModelMeshCaptureBridge {
 
     /** Exception path for the wrapped vanilla compiler. */
     public static void cancel(Object owner) {
+        if (!ClientOptimizerRuntime.INSTANCE.acceptsModelMeshCaptures()) return;
         pop(owner);
         invalidate(displayList(owner));
     }
 
     /** Replacement for ModelRenderer's exact GlStateManager.callList sites. */
     public static void callList(int displayList) {
-        if (OptimizerRegistry.isRuntimePaused()) {
+        if (!ClientOptimizerRuntime.INSTANCE.acceptsModelMeshCaptures() || OptimizerRegistry.isRuntimePaused()) {
             GlStateManager.callList(displayList);
             return;
         }

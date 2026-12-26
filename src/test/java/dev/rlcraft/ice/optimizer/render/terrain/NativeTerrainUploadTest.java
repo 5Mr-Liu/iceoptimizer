@@ -2,9 +2,12 @@ package dev.rlcraft.ice.optimizer.render.terrain;
 
 import dev.rlcraft.ice.optimizer.compat.chunk.ChunkVertexBufferAccessor;
 import dev.rlcraft.ice.optimizer.compat.chunk.NativeTerrainChunkAccessor;
+import dev.rlcraft.ice.optimizer.compat.entity.EntityQueryTestWorld;
 import java.lang.reflect.Field;
 import java.util.IdentityHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import net.minecraft.client.renderer.BufferBuilder;
+import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.client.renderer.chunk.ChunkCompileTaskGenerator;
 import net.minecraft.client.renderer.chunk.CompiledChunk;
 import net.minecraft.client.renderer.chunk.RenderChunk;
@@ -123,7 +126,122 @@ public class NativeTerrainUploadTest {
             dev.rlcraft.ice.early.EarlyRendererOwnership.initialize(false,false);
         }
     }
-    @After public void clearOwner() throws Exception { field("instance").set(null, null); }
+    @After public void clearOwner() throws Exception {
+        field("instance").set(null, null);
+        NativeTerrainRenderer.reset(false);
+    }
+
+    @Test public void emptyWorkerAndDirectBuildsRefreshVisibilityEvenBeforeFirstMesh() throws Exception {
+        TestGlobal global = allocate(TestGlobal.class);
+        TestChunk chunk = allocate(TestChunk.class);
+        NativeTerrainRenderer.publish(chunk, CompiledChunk.DUMMY);
+        NativeTerrainRenderer.beginFrame(global);
+        assertEquals(0, global.refreshes);
+
+        // No layer upload exists to wake the stationary camera's traversal.
+        Thread worker = new Thread(() -> NativeTerrainRenderer.publish(chunk, new CompiledChunk()));
+        worker.start();
+        worker.join();
+        assertEquals(0, global.refreshes);
+        NativeTerrainRenderer.beginFrame(global);
+        assertEquals(1, global.refreshes);
+
+        NativeTerrainRenderer.publish(chunk, new Compiled());
+        NativeTerrainRenderer.publish(chunk, new Compiled());
+        NativeTerrainRenderer.beginFrame(global);
+        NativeTerrainRenderer.beginFrame(global);
+        assertEquals("Batch completions trigger just one refresh", 2, global.refreshes);
+    }
+
+    @Test public void reusedCleanSlotGetsABackgroundRebuildWithoutDowngradingUrgentWork() throws Exception {
+        TestChunk chunk = allocate(TestChunk.class);
+        chunk.world = EntityQueryTestWorld.create();
+        chunk.world.getChunk(0, 0); // The old column is loaded, the new one is not.
+        chunk.clearNeedsUpdate();
+        NativeTerrainRenderer.onReposition(chunk, -16, -32);
+        assertFalse(chunk.needsUpdate());
+        assertEquals(1, chunk.world.chunks.size());
+        chunk.world.getChunk(-1, -2);
+        NativeTerrainRenderer.onReposition(chunk, -16, -32);
+        assertTrue(chunk.needsUpdate());
+        assertFalse(chunk.needsImmediateUpdate());
+        chunk.setNeedsUpdate(true);
+        NativeTerrainRenderer.onReposition(chunk, -16, -32);
+        assertTrue(chunk.needsImmediateUpdate());
+    }
+
+    @Test public void airAndUnchangedLayersKeepPreparedCommandsBetweenDraws() throws Exception {
+        NativeTerrainRenderer renderer = allocate(NativeTerrainRenderer.class);
+        field("meshes").set(renderer, new IdentityHashMap<>());
+        field("framePrepared").setBoolean(renderer, true);
+        field("instance").set(null, renderer);
+        TestChunk chunk = allocate(TestChunk.class);
+        NativeTerrainRenderer.publish(chunk, new CompiledChunk());
+        NativeTerrainRenderer.publish(chunk, CompiledChunk.DUMMY);
+        NativeTerrainRenderer.release(allocate(TestBuffer.class));
+        NativeTerrainRenderer.Section section = new NativeTerrainRenderer.Section(chunk);
+        section.put(NativeTerrainSectionTest.mesh(section, 0));
+        section.activeMask = 1;
+        chunk.section = section;
+        NativeTerrainRenderer.publish(chunk, new Compiled()); // Only the non-resident layer changed.
+        assertTrue(field("framePrepared").getBoolean(renderer));
+        assertFalse(field("drawQueueDirty").getBoolean(renderer));
+        TestGlobal global = allocate(TestGlobal.class);
+        NativeTerrainRenderer.beginFrame(global);
+        assertEquals(1, global.refreshes);
+    }
+
+    @Test public void pausedMultiTextureReloadRetiresOnlyLiveBuffersWithoutGlCalls() throws Exception {
+        TestChunk chunk = allocate(TestChunk.class);
+        TestBuffer solid = allocate(TestBuffer.class), water = allocate(TestBuffer.class);
+        TestBuffer released = allocate(TestBuffer.class);
+        solid.count = water.count = released.count = 4;
+        NativeTerrainMaterials materials = NativeTerrainMaterials.ranges(new Object[]{new Object()}, 1, false, null);
+        NativeTerrainPausedMaterials mesh = new NativeTerrainPausedMaterials(chunk, materials);
+        NativeTerrainPausedMaterials.publish(solid, mesh);
+        NativeTerrainPausedMaterials.publish(water, mesh);
+        NativeTerrainPausedMaterials.publish(released, mesh);
+        NativeTerrainPausedMaterials.release(released);
+        NativeTerrainRenderer.invalidateMeshes(false);
+        NativeTerrainRenderer.invalidateMeshes(true);
+        assertEquals(0, solid.count);
+        assertEquals(0, water.count);
+        assertEquals(4, released.count);
+        assertEquals(1, chunk.stops);
+        assertTrue(chunk.needsUpdate());
+        TestGlobal global = allocate(TestGlobal.class);
+        NativeTerrainRenderer.beginFrame(global);
+        assertEquals(1, global.refreshes);
+    }
+
+    @Test public void losingResidentStorageRequeuesEachSectionOnceAcrossReloadEvents() throws Exception {
+        NativeTerrainRenderer owner = allocate(NativeTerrainRenderer.class);
+        TestChunk chunk = allocate(TestChunk.class);
+        NativeTerrainRenderer.Section section = new NativeTerrainRenderer.Section(chunk);
+        section.publish(new Compiled());
+        chunk.section = section;
+        chunk.clearNeedsUpdate();
+        IdentityHashMap<VertexBuffer, NativeTerrainRenderer.Mesh> meshes = new IdentityHashMap<>();
+        TestBuffer solid = allocate(TestBuffer.class), water = allocate(TestBuffer.class);
+        solid.count = water.count = 4;
+        section.put(NativeTerrainSectionTest.mesh(section, 0));
+        section.put(NativeTerrainSectionTest.mesh(section, 3));
+        meshes.put(solid, section.layers[0]);
+        meshes.put(water, section.layers[3]);
+        field("meshes").set(owner, meshes);
+        field("instance").set(null, owner);
+        NativeTerrainRenderer.invalidateMeshes(false);
+        NativeTerrainRenderer.invalidateMeshes(true);
+        assertEquals(1, chunk.stops);
+        assertNull(chunk.section);
+        assertTrue(chunk.needsUpdate());
+        assertEquals(0, solid.count);
+        assertEquals(0, water.count);
+        assertTrue(meshes.isEmpty());
+        TestGlobal global = allocate(TestGlobal.class);
+        NativeTerrainRenderer.beginFrame(global);
+        assertEquals(1, global.refreshes);
+    }
 
     @Test public void emptyResortCanLeaveThePreviousUploadBytesInARecycledBuilder() throws Exception {
         BufferBuilder builder = recycledBuilder();
@@ -179,7 +297,7 @@ public class NativeTerrainUploadTest {
         field("framePrepared").setBoolean(owner, true);
         field("drawQueueDirty").setBoolean(owner, false);
         field("instance").set(null, owner);
-        NativeTerrainRenderer.beginFrame();
+        NativeTerrainRenderer.beginFrame(allocate(TestGlobal.class));
         assertFalse(field("framePrepared").getBoolean(owner));
         assertTrue(field("drawQueueDirty").getBoolean(owner));
     }
@@ -256,7 +374,19 @@ public class NativeTerrainUploadTest {
         release.invoke(null, stale);
         assertSame(current, meshes.get(buffer));
         assertEquals(4, buffer.count);
-        release.invoke(null, current);
+        section.activeMask = 8;
+        TestGlobal global = allocate(TestGlobal.class);
+        Thread worker = new Thread(() -> NativeTerrainRenderer.publish(chunk, new CompiledChunk()));
+        worker.start();
+        worker.join();
+        NativeTerrainRenderer.beginFrame(global);
+        assertSame("Superseded publication cannot release this mesh", current, meshes.get(buffer));
+        chunk.compiled = new CompiledChunk();
+        worker = new Thread(() -> NativeTerrainRenderer.publish(chunk, chunk.compiled));
+        worker.start();
+        worker.join();
+        assertEquals("Worker must not touch GL storage", 4, buffer.count);
+        NativeTerrainRenderer.beginFrame(global);
         assertTrue(meshes.isEmpty());
         assertNull(chunk.section);
         assertEquals(0, buffer.count);
@@ -287,21 +417,39 @@ public class NativeTerrainUploadTest {
     private static <T> T allocate(Class<T> type) throws Exception {
         Field field = Unsafe.class.getDeclaredField("theUnsafe");
         field.setAccessible(true);
-        return type.cast(((Unsafe) field.get(null)).allocateInstance(type));
+        T value = type.cast(((Unsafe) field.get(null)).allocateInstance(type));
+        if (type == NativeTerrainRenderer.class) {
+            field("renderThread").set(value, Thread.currentThread());
+            field("retirements").set(value, new ConcurrentLinkedQueue<Runnable>());
+        }
+        return value;
     }
 
     private static class Compiled extends CompiledChunk {
         Compiled() { setLayerUsed(BlockRenderLayer.TRANSLUCENT); setLayerUsed(BlockRenderLayer.SOLID); }
     }
+    private static class TestGlobal extends RenderGlobal {
+        int refreshes;
+        private TestGlobal() { super(null); }
+        @Override public void setDisplayListEntitiesDirty() { refreshes++; }
+    }
     private static class TestChunk extends RenderChunk implements NativeTerrainChunkAccessor {
         Object section;
+        CompiledChunk compiled;
+        EntityQueryTestWorld world;
+        @Override public net.minecraft.world.World getWorld() { return world; }
+        int stops;
+        @Override public void stopCompileTask() {
+            stops++;
+            NativeTerrainRenderer.publish(this, CompiledChunk.DUMMY);
+        }
         VertexBuffer buffer;
         @Override public VertexBuffer getVertexBufferByLayer(int layer) { return buffer; }
         private TestChunk() { super(null, null, 0); }
         public Object ice$nativeSection() { return section; }
         public void ice$nativeSection(Object value) { section = value; }
         @Override public BlockPos getPosition() { return BlockPos.ORIGIN; }
-        @Override public CompiledChunk getCompiledChunk() { return CompiledChunk.DUMMY; }
+        @Override public CompiledChunk getCompiledChunk() { return compiled == null ? CompiledChunk.DUMMY : compiled; }
     }
     private static class TestBuffer extends VertexBuffer implements ChunkVertexBufferAccessor {
         int count;

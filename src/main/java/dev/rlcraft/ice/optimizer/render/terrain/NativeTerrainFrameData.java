@@ -46,8 +46,10 @@ final class NativeTerrainFrameData {
     int size() { return counts[0] + counts[1] + counts[2] + counts[3]; }
 
     void pack(int[] target) {
-        if (hasMaterials && (materialWords==null || materialWords.length<size()))materialWords=new int[Math.max(256,size())];
-        int commandBase = size() * 4;
+        int draws = size();
+        if (hasMaterials && (materialWords == null || materialWords.length < draws))
+            materialWords = new int[Math.max(draws, materialWords == null ? 256 : materialWords.length * 2)];
+        int commandBase = draws * 4;
         int destination = 0;
         for (int layer = 0; layer < 4; layer++) {
             starts[layer] = destination;

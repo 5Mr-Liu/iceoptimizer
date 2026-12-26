@@ -171,7 +171,7 @@ final class VanillaChunkRenderAdapter implements OptimizerBytecodeAdapter {
         if (EarlyRendererOwnership.hasNativeTerrainRenderer()) {
             MethodNode incoming = NativeTerrainPauseAdapter.copy(original);
             String materialBridge = "dev/rlcraft/ice/optimizer/render/terrain/NativeTerrainPausedMaterials";
-            String materialDesc = "Ldev/rlcraft/ice/optimizer/render/terrain/NativeTerrainMaterials;";
+            String materialDesc = "L" + materialBridge + ";";
             InsnList capture = new InsnList();
             capture.add(new VarInsnNode(Opcodes.ALOAD, 1));
             capture.add(new MethodInsnNode(Opcodes.INVOKESTATIC, materialBridge, "capture",

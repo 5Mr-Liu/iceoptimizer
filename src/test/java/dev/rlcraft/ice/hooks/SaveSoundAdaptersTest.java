@@ -23,12 +23,15 @@ public class SaveSoundAdaptersTest {
         ClassNode server = transform("ice.minecraft.srg.jar", MinecraftAutosaveAdapter.SERVER, new MinecraftAutosaveAdapter());
         assertEquals(1, calls(server, "func_71217_p", MinecraftAutosaveAdapter.BRIDGE, "automaticSave"));
         assertEquals(1, calls(server, "func_71260_j", MinecraftAutosaveAdapter.SERVER, "func_71267_a"));
+        assertEquals(1, calls(server, "func_71260_j", MinecraftAutosaveAdapter.WORLD, "func_73041_k"));
         assertEquals(1, calls(server, "func_71267_a", MinecraftAutosaveAdapter.BRIDGE, "takeAutomatic"));
         assertEquals(1, calls(server, "func_71267_a", MinecraftAutosaveAdapter.BRIDGE, "saveWorld"));
         ClassNode world = transform("ice.minecraft.srg.jar", MinecraftAutosaveAdapter.WORLD, new MinecraftAutosaveAdapter());
         assertEquals(1, calls(world, "func_73044_a", MinecraftAutosaveAdapter.BRIDGE, "takeAutomatic"));
         assertEquals(1, calls(world, "func_73044_a", MinecraftAutosaveAdapter.BRIDGE, "saveWorldChunks"));
         assertEquals(1, calls(world, "func_73044_a", "net/minecraftforge/fml/common/eventhandler/EventBus", "post"));
+        assertEquals(1, calls(world, "func_73041_k", MinecraftAutosaveAdapter.BRIDGE, "beforeWorldFlush"));
+        assertEquals(1, calls(world, "func_73041_k", "net/minecraft/world/storage/ISaveHandler", "func_75759_a"));
         ClassNode provider = transform("ice.minecraft.srg.jar", MinecraftAutosaveAdapter.PROVIDER, new MinecraftAutosaveAdapter());
         assertEquals(1, calls(provider, "func_73156_b", MinecraftAutosaveAdapter.BRIDGE, "tick"));
         assertEquals(1, calls(provider, "func_104112_b", MinecraftAutosaveAdapter.BRIDGE, "finish"));

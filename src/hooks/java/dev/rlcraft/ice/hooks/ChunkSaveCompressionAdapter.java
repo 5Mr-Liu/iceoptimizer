@@ -6,17 +6,19 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
-import org.objectweb.asm.tree.FieldInsnNode;
 
-/** Installs post-snapshot compression scheduling and the RegionFile raw ABI. */
+/** Coordinates Anvil writes, post-snapshot compression and the RegionFile raw ABI. */
 final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
     enum Part { ANVIL_PIPELINE, REGION_RAW_WRITE, GZIP_BUFFER }
 
@@ -40,6 +42,10 @@ final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
     static final String REGION_OUTPUT_DESC = "(II)Ljava/io/DataOutputStream;";
     static final String RAW_ACCESS_METHOD = "ice$writeCompressed";
     private static final String SAVE_DIRECTORY = "field_75825_d";
+    private static final String PENDING = "field_75828_a";
+    private static final String IO = "net/minecraft/world/storage/IThreadedFileIO";
+    private static final String QUEUE = "dev/rlcraft/ice/optimizer/compat/save/ChunkSaveQueue";
+    private static final String QUEUE_FIELD = "ice$saveQueue";
     private final Part part;
 
     ChunkSaveCompressionAdapter(Part part) {
@@ -95,16 +101,13 @@ final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
     private static void transformAnvil(ClassNode node) {
         rejectMethod(node, ORIGINAL_WRITE, WRITE_DATA_DESC);
         MethodNode pending = requireMethod(node, ADD_PENDING, ADD_PENDING_DESC);
+        installSaveQueue(node, pending);
         MethodInsnNode put = uniqueCall(pending, Opcodes.INVOKEINTERFACE,
             "java/util/Map", "put", "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;");
         AbstractInsnNode discard = nextOpcode(put);
         if (discard == null || discard.getOpcode() != Opcodes.POP) {
             throw new IllegalStateException("AnvilChunkLoader pending map put 结果处理变化");
         }
-        pending.instructions.set(put, new MethodInsnNode(Opcodes.INVOKESTATIC,
-            BRIDGE, "publish", "(Ljava/util/Map;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
-            false));
-
         MethodNode write = requireMethod(node, WRITE_DATA, WRITE_DATA_DESC);
         if (countCalls(write, Opcodes.INVOKESTATIC,
             "net/minecraft/world/chunk/storage/RegionFileCache", "func_76552_d",
@@ -126,7 +129,8 @@ final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
 
         MethodNode wrapper = new MethodNode(Opcodes.ASM5, access, WRITE_DATA,
             WRITE_DATA_DESC, signature, exceptions);
-        LabelNode fallback = new LabelNode();
+        LabelNode start = new LabelNode(), done = new LabelNode(), failed = new LabelNode();
+        wrapper.instructions.add(start);
         wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
         wrapper.instructions.add(new FieldInsnNode(Opcodes.GETFIELD, ANVIL,
             SAVE_DIRECTORY, "Ljava/io/File;"));
@@ -134,16 +138,222 @@ final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
         wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
         wrapper.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE,
             "tryWrite", "(Ljava/io/File;L" + CHUNK_POS + ";L" + NBT + ";)Z", false));
-        wrapper.instructions.add(new JumpInsnNode(Opcodes.IFEQ, fallback));
-        wrapper.instructions.add(new InsnNode(Opcodes.RETURN));
-        wrapper.instructions.add(fallback);
+        wrapper.instructions.add(new JumpInsnNode(Opcodes.IFNE, done));
         wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
         wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
         wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
         wrapper.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, ANVIL,
             ORIGINAL_WRITE, WRITE_DATA_DESC, false));
+        wrapper.instructions.add(done);
+        retireSnapshot(wrapper.instructions);
         wrapper.instructions.add(new InsnNode(Opcodes.RETURN));
+        // Preserve Forge's error reporting without retrying a broken snapshot forever.
+        wrapper.instructions.add(failed);
+        retireSnapshot(wrapper.instructions);
+        wrapper.instructions.add(new InsnNode(Opcodes.ATHROW));
+        wrapper.tryCatchBlocks.add(new TryCatchBlockNode(start, done, failed, null));
         node.methods.add(wrapper);
+    }
+
+    private static void retireSnapshot(InsnList code) {
+        code.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        code.add(new FieldInsnNode(Opcodes.GETFIELD, ANVIL, QUEUE_FIELD, "L" + QUEUE + ";"));
+        code.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        code.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        code.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, QUEUE, "retire",
+            "(Ljava/lang/Object;Ljava/lang/Object;)V", false));
+    }
+
+    private static void installSaveQueue(ClassNode node, MethodNode pending) {
+        MethodNode init = requireMethod(node, "<init>", "(Ljava/io/File;Lnet/minecraft/util/datafix/DataFixer;)V");
+        MethodNode next = requireMethod(node, "func_75814_c", "()Z");
+        MethodNode flush = requireMethod(node, "func_75818_b", "()V");
+        MethodNode load = requireMethod(node, "loadChunk__Async", "(Lnet/minecraft/world/World;II)[Ljava/lang/Object;");
+        MethodInsnNode enqueue = uniqueCall(pending, Opcodes.INVOKEVIRTUAL,
+            "net/minecraft/world/storage/ThreadedFileIOBase", "func_75735_a", "(L" + IO + ";)V");
+        MethodInsnNode drain = uniqueCall(flush, Opcodes.INVOKEVIRTUAL, ANVIL, next.name, next.desc);
+        MethodInsnNode take = uniqueCall(next, Opcodes.INVOKEINTERFACE, "java/util/Map", "remove",
+            "(Ljava/lang/Object;)Ljava/lang/Object;");
+        uniqueCall(next, Opcodes.INVOKESPECIAL, ANVIL, WRITE_DATA, WRITE_DATA_DESC);
+        AbstractInsnNode snapshot = nextOpcode(take);
+        if (!(snapshot instanceof TypeInsnNode) || snapshot.getOpcode() != Opcodes.CHECKCAST
+            || !NBT.equals(((TypeInsnNode) snapshot).desc)) {
+            throw new IllegalStateException("AnvilChunkLoader pending snapshot changed");
+        }
+        initializeQueue(node, init);
+        allowOverlappingSaves(pending);
+        // Keep the snapshot visible to reloads until the write (including fallback) finishes.
+        take.name = "get";
+        copyPendingLoad(load);
+
+        // Both consumers enter through a private writer lock, outside the mixin's
+        // cancellable writeNextIO head. A publisher only obtains the current ticket.
+        pending.instructions.insertBefore(enqueue, new FieldInsnNode(Opcodes.GETFIELD,
+            ANVIL, QUEUE_FIELD, "L" + QUEUE + ";"));
+        pending.instructions.insertBefore(enqueue, new MethodInsnNode(Opcodes.INVOKEVIRTUAL,
+            QUEUE, "ticket", "()L" + IO + ";", false));
+        flush.instructions.insertBefore(drain, new FieldInsnNode(Opcodes.GETFIELD,
+            ANVIL, QUEUE_FIELD, "L" + QUEUE + ";"));
+        drain.owner = QUEUE;
+        drain.name = "writeOne";
+    }
+
+    private static void allowOverlappingSaves(MethodNode pending) {
+        // Leave Set.contains and Map.get in place for FermiumMixins' MC-119971 redirects.
+        // In unmodified Forge the guard must never suppress publication during a write.
+        FieldInsnNode guard = null;
+        for (AbstractInsnNode in : pending.instructions.toArray()) {
+            if (in.getOpcode() != Opcodes.GETFIELD) continue;
+            FieldInsnNode field = (FieldInsnNode) in;
+            if (!ANVIL.equals(field.owner) || !"field_193415_c".equals(field.name)) continue;
+            if (guard != null || !"Ljava/util/Set;".equals(field.desc)) {
+                throw new IllegalStateException("AnvilChunkLoader save guard changed");
+            }
+            guard = field;
+        }
+        if (guard == null) throw new IllegalStateException("Missing AnvilChunkLoader save guard");
+        pending.instructions.insertBefore(guard, new InsnNode(Opcodes.POP));
+        pending.instructions.set(guard, new MethodInsnNode(Opcodes.INVOKESTATIC,
+            "java/util/Collections", "emptySet", "()Ljava/util/Set;", false));
+    }
+
+    private static void copyPendingLoad(MethodNode load) {
+        TypeInsnNode cast = null;
+        for (AbstractInsnNode in : load.instructions.toArray()) {
+            if (in.getOpcode() == Opcodes.CHECKCAST && NBT.equals(((TypeInsnNode) in).desc)) {
+                if (cast != null) throw new IllegalStateException("Ambiguous pending chunk load");
+                cast = (TypeInsnNode) in;
+            }
+        }
+        if (cast == null) throw new IllegalStateException("Missing pending chunk load");
+        load.instructions.insert(cast, new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE,
+            "copyForLoad", "(L" + NBT + ";)L" + NBT + ";", false));
+    }
+
+    // Mixin 0.8.4 may append Fermium's @Shadow initializer AFTER the original
+    // assignment. Only remove that exact redundant allocation. Keep both final
+    // fields, the separate in-flight map and every injection point intact.
+    static boolean repairFermiumPendingMap(ClassNode node) {
+        if (!ANVIL.equals(node.name)) return false;
+        for (FieldNode field : node.fields) {
+            if (QUEUE_FIELD.equals(field.name) && ("L" + QUEUE + ";").equals(field.desc)) {
+                return removeShadowInitializer(node, requireMethod(node, "<init>",
+                    "(Ljava/io/File;Lnet/minecraft/util/datafix/DataFixer;)V"), BRIDGE, "newPendingMap");
+            }
+        }
+        return false;
+    }
+
+    private static boolean removeShadowInitializer(ClassNode node, MethodNode init,
+                                                   String owner, String name) {
+        boolean hasInFlightMap = false;
+        for (FieldNode field : node.fields) {
+            if ("chunksInWrite".equals(field.name) && "Ljava/util/Map;".equals(field.desc)) {
+                hasInFlightMap = true;
+            }
+        }
+        if (!hasInFlightMap) return false;
+        for (AbstractInsnNode in : init.instructions.toArray()) {
+            if (!(in instanceof MethodInsnNode) || in.getOpcode() != Opcodes.INVOKESTATIC) continue;
+            MethodInsnNode factory = (MethodInsnNode) in;
+            if (!owner.equals(factory.owner) || !name.equals(factory.name)
+                || !"()Ljava/util/concurrent/ConcurrentMap;".equals(factory.desc)) continue;
+            AbstractInsnNode store = nextOpcode(factory);
+            if (!storesMap(store, PENDING)) continue;
+            AbstractInsnNode load = nextOpcode(store);
+            AbstractInsnNode shadow = hashMapAssignment(load, PENDING);
+            if (shadow == null || hashMapAssignment(nextOpcode(shadow), "chunksInWrite") == null) continue;
+            // Keep line numbers and labels referred to by the merged constructor.
+            for (AbstractInsnNode op = load; op != null;) {
+                AbstractInsnNode next = nextOpcode(op);
+                init.instructions.remove(op);
+                if (op == shadow) break;
+                op = next;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static AbstractInsnNode hashMapAssignment(AbstractInsnNode load, String field) {
+        if (!(load instanceof VarInsnNode) || load.getOpcode() != Opcodes.ALOAD
+            || ((VarInsnNode) load).var != 0) return null;
+        AbstractInsnNode allocation = nextOpcode(load);
+        if (!(allocation instanceof TypeInsnNode) || allocation.getOpcode() != Opcodes.NEW
+            || !"java/util/HashMap".equals(((TypeInsnNode) allocation).desc)) return null;
+        AbstractInsnNode dup = nextOpcode(allocation);
+        if (dup == null || dup.getOpcode() != Opcodes.DUP) return null;
+        AbstractInsnNode call = nextOpcode(dup);
+        if (!(call instanceof MethodInsnNode) || call.getOpcode() != Opcodes.INVOKESPECIAL) return null;
+        MethodInsnNode ctor = (MethodInsnNode) call;
+        if (!"java/util/HashMap".equals(ctor.owner) || !"<init>".equals(ctor.name)
+            || !"()V".equals(ctor.desc)) return null;
+        AbstractInsnNode store = nextOpcode(call);
+        return storesMap(store, field) ? store : null;
+    }
+
+    private static boolean storesMap(AbstractInsnNode in, String name) {
+        if (!(in instanceof FieldInsnNode) || in.getOpcode() != Opcodes.PUTFIELD) return false;
+        FieldInsnNode field = (FieldInsnNode) in;
+        return ANVIL.equals(field.owner) && name.equals(field.name) && "Ljava/util/Map;".equals(field.desc);
+    }
+
+    // MC-119971 redirects Set.contains and publishes from its own helper, skipping
+    // the vanilla Map.put instruction. Both paths write to this same pending map.
+    private static void installPendingMap(MethodNode init) {
+        MethodInsnNode factory = null;
+        for (AbstractInsnNode in : init.instructions.toArray()) {
+            if (in.getOpcode() != Opcodes.PUTFIELD) continue;
+            FieldInsnNode field = (FieldInsnNode) in;
+            if (!ANVIL.equals(field.owner) || !PENDING.equals(field.name)) continue;
+            // A merged mixin can initialise its shadow before Forge's
+            // assignment. A later overwrite would bypass publication.
+            if (factory != null || !"Ljava/util/Map;".equals(field.desc)) {
+                throw new IllegalStateException("Ambiguous AnvilChunkLoader pending map");
+            }
+            AbstractInsnNode previous = in.getPrevious();
+            while (previous != null && previous.getOpcode() < 0) previous = previous.getPrevious();
+            if (!(previous instanceof MethodInsnNode) || previous.getOpcode() != Opcodes.INVOKESTATIC) continue;
+            MethodInsnNode call = (MethodInsnNode) previous;
+            if ("com/google/common/collect/Maps".equals(call.owner)
+                && "newConcurrentMap".equals(call.name)
+                && "()Ljava/util/concurrent/ConcurrentMap;".equals(call.desc)) factory = call;
+        }
+        if (factory == null) throw new IllegalStateException("AnvilChunkLoader pending map factory changed");
+        factory.owner = BRIDGE;
+        factory.name = "newPendingMap";
+    }
+
+    private static void initializeQueue(ClassNode node, MethodNode init) {
+        boolean hasPending = false;
+        for (FieldNode field : node.fields) {
+            if (QUEUE_FIELD.equals(field.name)) throw new IllegalStateException("Duplicate Anvil save queue");
+            if (PENDING.equals(field.name) && "Ljava/util/Map;".equals(field.desc)
+                && (field.access & Opcodes.ACC_STATIC) == 0) hasPending = true;
+        }
+        if (!hasPending) throw new IllegalStateException("Missing AnvilChunkLoader pending map");
+        removeShadowInitializer(node, init, "com/google/common/collect/Maps", "newConcurrentMap");
+        installPendingMap(init);
+        node.interfaces.add(QUEUE + "$Coordinated");
+        node.fields.add(new FieldNode(Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL | Opcodes.ACC_SYNTHETIC,
+            QUEUE_FIELD, "L" + QUEUE + ";", null, null));
+        int exits = 0;
+        for (AbstractInsnNode in : init.instructions.toArray()) {
+            if (in.getOpcode() != Opcodes.RETURN) continue;
+            InsnList code = new InsnList();
+            code.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            code.add(new TypeInsnNode(Opcodes.NEW, QUEUE));
+            code.add(new InsnNode(Opcodes.DUP));
+            code.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            code.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            code.add(new FieldInsnNode(Opcodes.GETFIELD, ANVIL, PENDING, "Ljava/util/Map;"));
+            code.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, QUEUE, "<init>",
+                "(L" + IO + ";Ljava/util/Map;)V", false));
+            code.add(new FieldInsnNode(Opcodes.PUTFIELD, ANVIL, QUEUE_FIELD, "L" + QUEUE + ";"));
+            init.instructions.insertBefore(in, code);
+            exits++;
+        }
+        if (exits != 1) throw new IllegalStateException("AnvilChunkLoader constructor changed");
     }
 
     private static void transformRegion(ClassNode node) {

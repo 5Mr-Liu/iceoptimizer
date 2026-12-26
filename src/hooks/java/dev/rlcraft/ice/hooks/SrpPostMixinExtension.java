@@ -32,6 +32,17 @@ public final class SrpPostMixinExtension implements IExtension {
 
     @Override public void postApply(ITargetClassContext context) {
         ClassNode node = context.getClassNode();
+        if (ChunkSaveCompressionAdapter.ANVIL.equals(node.name)) {
+            try {
+                if (ChunkSaveCompressionAdapter.repairFermiumPendingMap(node)) {
+                    LOGGER.info("ICE restored the pending chunk map after Fermium MC-119971 merged");
+                }
+            } catch (Throwable error) {
+                HookFatalErrors.rethrowIfFatal(error);
+                LOGGER.error("ICE could not restore the pending chunk map after Fermium merged", error);
+            }
+            return;
+        }
         if (!SrpInfestationCacheAdapter.TARGET.equals(node.name)) return;
         try {
             ClassWriter before = new ClassWriter(0);

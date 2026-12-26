@@ -32,7 +32,9 @@ final class NativeTerrainFrameAdapter {
         stopUpdates.instructions.add(new InsnNode(Opcodes.RETURN));
         owner.methods.add(stopUpdates);
         InsnList begin = new InsnList();
-        begin.add(new MethodInsnNode(Opcodes.INVOKESTATIC, RENDERER, "beginFrame", "()V", false));
+        begin.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        begin.add(new MethodInsnNode(Opcodes.INVOKESTATIC, RENDERER, "beginFrame",
+            "(L" + owner.name + ";)V", false));
         setup.instructions.insert(begin);
         MethodNode layer = null;
         for (MethodNode m : owner.methods)

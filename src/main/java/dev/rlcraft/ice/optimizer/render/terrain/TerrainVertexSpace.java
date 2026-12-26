@@ -60,7 +60,7 @@ public final class TerrainVertexSpace {
         } catch (Throwable failure) { FatalErrors.rethrowIfFatal(failure); return null; }
     }
 
-    private static Field field(Class<?> type, String... names) {
+    static Field field(Class<?> type, String... names) {
         for (String name : names) {
             try {
                 Field value = type.getDeclaredField(name);

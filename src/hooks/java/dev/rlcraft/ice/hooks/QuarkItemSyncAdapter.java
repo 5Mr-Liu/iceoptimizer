@@ -22,6 +22,7 @@ final class QuarkItemSyncAdapter implements OptimizerBytecodeAdapter {
     static final String BRIDGE =
         "dev/rlcraft/ice/optimizer/compat/entity/QuarkItemSyncBridge";
     private static final String WORLD = "Lnet/minecraft/world/World;";
+    private static final String WEAK_MAP = "Ljava/util/WeakHashMap;";
 
     @Override
     public byte[] transform(String transformedName, byte[] originalClass, TargetSpec target) {
@@ -50,9 +51,10 @@ final class QuarkItemSyncAdapter implements OptimizerBytecodeAdapter {
                     lifespanReads++;
                 }
                 if (field.getOpcode() == Opcodes.GETSTATIC && node.name.equals(field.owner)
-                    && "AGE_MAP".equals(field.name)) ageMaps++;
-                if (field.getOpcode() == Opcodes.GETSTATIC && node.name.equals(field.owner)
-                    && "LIFESPAN_MAP".equals(field.name)) lifespanMaps++;
+                    && WEAK_MAP.equals(field.desc)) {
+                    if ("AGE_MAP".equals(field.name)) ageMaps++;
+                    if ("LIFESPAN_MAP".equals(field.name)) lifespanMaps++;
+                }
                 if (field.getOpcode() == Opcodes.GETFIELD && ITEM.equals(field.owner)
                     && WORLD.equals(field.desc)) {
                     AbstractInsnNode receiver = previousOpcode(field);
@@ -93,8 +95,10 @@ final class QuarkItemSyncAdapter implements OptimizerBytecodeAdapter {
         guard.add(new VarInsnNode(Opcodes.ALOAD, 0));
         guard.add(new VarInsnNode(Opcodes.ILOAD, 1));
         guard.add(new VarInsnNode(Opcodes.ILOAD, 2));
+        guard.add(new FieldInsnNode(Opcodes.GETSTATIC, node.name, "AGE_MAP", WEAK_MAP));
+        guard.add(new FieldInsnNode(Opcodes.GETSTATIC, node.name, "LIFESPAN_MAP", WEAK_MAP));
         guard.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE, "decision",
-            "(L" + ITEM + ";II)I", false));
+            "(L" + ITEM + ";IILjava/util/Map;Ljava/util/Map;)I", false));
         guard.add(new VarInsnNode(Opcodes.ISTORE, decisionLocal));
         guard.add(new VarInsnNode(Opcodes.ILOAD, decisionLocal));
         guard.add(new InsnNode(Opcodes.ICONST_M1));

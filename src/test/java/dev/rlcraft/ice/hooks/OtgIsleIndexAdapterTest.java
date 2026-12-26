@@ -35,6 +35,95 @@ public class OtgIsleIndexAdapterTest {
     private static final String CLASS_ID = "d8efbcd616ef7f9ecd3d8b398e5ef48dd3c76808e24f839026baf55e1b747f8a";
     private static final String METHOD_DESCRIPTOR = "(L" + internal(WORLD) + ";L" + internal(CACHE) + ";IIII)[I";
 
+    private static final int LAND_BIOME = 8388608 | 2048;
+    private static final int ISLAND = 4096;
+
+    @Test
+    public void rejectedCornerSkipsHostLookupsButKeepsOceanRules() {
+        OtgIsleIndex index = OtgIsleIndex.register(null, hosts(1), true, 2);
+        CountingLayer layer = new CountingLayer(0);
+        int land = LAND_BIOME | 3;
+        assertEquals(land, layer.generate(index, land, land));
+        assertEquals(1, layer.lookups);
+        assertEquals(-1, layer.lastRoll);
+
+        assertEquals(LAND_BIOME | ISLAND | 2, layer.generate(index, 0, 0));
+        assertEquals(2, layer.lookups);
+        assertEquals(1L, layer.oceanRolls);
+        assertEquals(0L, layer.ordinaryRolls);
+    }
+
+    @Test
+    public void unchangedCenterSharesOneHostLookupAcrossAll64Rules() {
+        OtgIsleIndex index = null;
+        for (int rule = 0; rule < 64; rule++) index = OtgIsleIndex.register(index, hosts(1), false, 1);
+        CountingLayer layer = new CountingLayer(31);
+        int center = LAND_BIOME | ISLAND | 1;
+        assertEquals(center, layer.generate(index, LAND_BIOME | 1, center));
+        assertEquals(5, layer.lookups);
+        assertEquals(-1L, layer.ordinaryRolls);
+        assertEquals(0L, layer.oceanRolls);
+    }
+
+    @Test
+    public void oceanSuccessRemovesOceanDrawsAndRechecksLaterOrdinaryHosts() {
+        OtgIsleIndex index = OtgIsleIndex.register(null, hosts(4), true, 2);
+        index = OtgIsleIndex.register(index, hosts(4), true, 3);
+        index = OtgIsleIndex.register(index, hosts(2, 4), true, 3);
+        CountingLayer layer = new CountingLayer(0);
+        assertEquals(LAND_BIOME | ISLAND | 2, layer.generate(index, 0, 0));
+        assertEquals(6, layer.lookups);
+        assertEquals(1L, layer.oceanRolls);
+        assertEquals(5L, layer.ordinaryRolls);
+    }
+
+    @Test
+    public void changedCenterAdmitsOnlyLaterRulesIncludingSignBit() {
+        OtgIsleIndex index = OtgIsleIndex.register(null, hosts(1), false, 3);
+        index = OtgIsleIndex.register(index, hosts(1, 2), false, 1);
+        for (int rule = 2; rule < 63; rule++) index = OtgIsleIndex.register(index, hosts(2), false, 3);
+        index = OtgIsleIndex.register(index, hosts(1), false, 3);
+        CountingLayer layer = new CountingLayer(1);
+        assertEquals(LAND_BIOME | ISLAND | 1, layer.generate(index, LAND_BIOME | 1, LAND_BIOME | 2));
+        assertEquals(6, layer.lookups);
+        assertEquals(Long.MIN_VALUE | 2L, layer.ordinaryRolls);
+    }
+
+    private static boolean[] hosts(int... ids) {
+        boolean[] hosts = new boolean[2048];
+        for (int id : ids) hosts[id] = true;
+        return hosts;
+    }
+
+    private static final class CountingLayer implements OtgIsleIndex.LayerAccess {
+        final int success;
+        int lookups, lastRoll = -1;
+        long oceanRolls, ordinaryRolls;
+
+        CountingLayer(int success) { this.success = success; }
+
+        int generate(OtgIsleIndex index, int corner, int center) {
+            int[] source = {corner, 0, corner, 0, center, 0, corner, 0, corner};
+            return index.generate(this, source, new int[1], -17, 31, 1, 1)[0];
+        }
+
+        @Override public int ice$biomeId(int packed) {
+            lookups++;
+            return (packed & LAND_BIOME) == LAND_BIOME ? packed & 2047 : 4;
+        }
+
+        @Override public int ice$rollIsle(int index, int x, int z, boolean ocean, boolean ordinary) {
+            assertEquals(-17, x);
+            assertEquals(31, z);
+            assertTrue(index > lastRoll);
+            assertTrue(ocean || ordinary);
+            lastRoll = index;
+            if (ocean) oceanRolls |= 1L << index;
+            if (ordinary) ordinaryRolls |= 1L << index;
+            return index != success ? 0 : ocean ? 1 : 2;
+        }
+    }
+
     @Test
     public void realIndevLayerProducesIdenticalPackedCells() throws Exception {
         File otg = new File(System.getProperty("ice.otg.indev.jar", ""));

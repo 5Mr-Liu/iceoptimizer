@@ -87,6 +87,25 @@ public final class ModelMeshPauseTest {
         OptimizerRegistry.setRuntimePaused(previousPause);
     }
 
+    @Test public void nativeTerrainWithoutModelBackendDrawsTheOriginalListExactlyOnce() throws Exception {
+        ClientOptimizerRuntime runtime = ClientOptimizerRuntime.INSTANCE;
+        Field initialized = field(ClientOptimizerRuntime.class, "initialized");
+        Field backend = field(ClientOptimizerRuntime.class, "modernRenderer");
+        boolean original = initialized.getBoolean(runtime);
+        try {
+            OptimizerRegistry.setRuntimePaused(false);
+            backend.set(runtime, null);
+            initialized.setBoolean(runtime, true);
+            NativeList.calls = 0;
+            originalCallList().getMethod("callList", int.class).invoke(null, 42);
+            assertEquals(1, NativeList.calls);
+            assertEquals(42, NativeList.last);
+        } finally {
+            backend.set(runtime, renderer);
+            initialized.setBoolean(runtime, original);
+        }
+    }
+
     @Test public void pausedCompilationSurvivesLegacyDrawAndRemainsReadyAfterResume() throws Exception {
         compile(new Owner(71));
         assertFalse(OptimizerRegistry.isOperational(OptimizationModule.MODERN_ENTITY_BACKEND));
@@ -99,7 +118,7 @@ public final class ModelMeshPauseTest {
         // Execute the actual callList bytecode with its native draw replaced by
         // a counter. A pause must return before inspecting batch state or Pending.
         NativeList.calls = 0;
-        pausedCallList().getMethod("callList", int.class).invoke(null, 71);
+        originalCallList().getMethod("callList", int.class).invoke(null, 71);
         assertEquals(1, NativeList.calls);
         assertEquals(71, NativeList.last);
         assertSame(pending, pending().get(Integer.valueOf(71)));
@@ -174,7 +193,7 @@ public final class ModelMeshPauseTest {
         return (Map<?, ?>) field(ModelMeshCaptureBridge.class, "PENDING").get(null);
     }
 
-    private static Class<?> pausedCallList() throws Exception {
+    private static Class<?> originalCallList() throws Exception {
         ClassNode source = new ClassNode(Opcodes.ASM5);
         try (InputStream input = ModelMeshCaptureBridge.class.getResourceAsStream("ModelMeshCaptureBridge.class")) {
             new ClassReader(input).accept(source, 0);
@@ -202,7 +221,7 @@ public final class ModelMeshPauseTest {
     }
 
     public static final class ForbiddenBatch {
-        public static boolean draw(int value) { throw new AssertionError("paused model batch inspected"); }
+        public static boolean draw(int value) { throw new AssertionError("unexpected model batch lookup"); }
     }
 
     public static final class Owner {

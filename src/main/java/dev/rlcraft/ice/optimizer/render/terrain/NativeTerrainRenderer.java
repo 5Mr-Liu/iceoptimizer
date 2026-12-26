@@ -1,5 +1,6 @@
 package dev.rlcraft.ice.optimizer.render.terrain;
 
+import dev.rlcraft.ice.optimizer.OptimizerRegistry;
 import dev.rlcraft.ice.optimizer.compat.chunk.ChunkVertexBufferAccessor;
 import dev.rlcraft.ice.optimizer.compat.chunk.NativeTerrainChunkAccessor;
 import dev.rlcraft.ice.optimizer.compat.chunk.TerrainRenderInfoAccessor;
@@ -10,24 +11,30 @@ import java.nio.FloatBuffer;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
-import net.minecraft.client.Minecraft;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.renderer.BufferBuilder;
+import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.client.renderer.chunk.RenderChunk;
 import net.minecraft.client.renderer.chunk.CompiledChunk;
 import net.minecraft.client.renderer.vertex.VertexBuffer;
 import net.minecraft.util.BlockRenderLayer;
+import net.minecraft.world.World;
 import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
 
 /** Shared terrain construction, resident mesh ownership and ordered visibility queue. */
 public final class NativeTerrainRenderer {
     private static final int PART_VERTICES = NativeTerrainAllocation.PART_VERTICES;
-    private static NativeTerrainRenderer instance;
+    private static final AtomicBoolean VISIBILITY_DIRTY = new AtomicBoolean();
+    private static volatile NativeTerrainRenderer instance;
     private static volatile long generation;
     static long generation() { return generation; }
     private final int stride;
     private final boolean shaderPack;
     private final NativeTerrainBackend backend;
+    private final Thread renderThread = Thread.currentThread();
+    private final ConcurrentLinkedQueue<Runnable> retirements = new ConcurrentLinkedQueue<>();
     private final IdentityHashMap<VertexBuffer, Mesh> meshes = new IdentityHashMap<VertexBuffer, Mesh>();
     private final float[] animation = new float[3];
     private static final BlockRenderLayer[] LAYERS = BlockRenderLayer.values();
@@ -39,6 +46,7 @@ public final class NativeTerrainRenderer {
     private final double[] eye = new double[3];
     private ByteBuffer indexUpload = BufferUtils.createByteBuffer(32768);
     private int[] indexCopies = new int[768];
+    private int[] materialIndexCounts;
     private int indexCopyCount;
     private boolean cullBackFaces;
     private volatile boolean framePrepared;
@@ -149,40 +157,68 @@ public final class NativeTerrainRenderer {
 
     public static void release(VertexBuffer buffer) {
         NativeTerrainPausedMaterials.release(buffer);
-        if (instance == null) return;
-        Mesh mesh = instance.meshes.remove(buffer);
-        if (mesh != null) instance.free(mesh);
-        instance.framePrepared = false;
-        instance.drawQueueDirty = true;
+        NativeTerrainRenderer renderer = instance;
+        if (renderer == null) return;
+        Mesh mesh = renderer.meshes.remove(buffer);
+        if (mesh == null) return;
+        renderer.free(mesh);
+        renderer.framePrepared = false;
+        renderer.drawQueueDirty = true;
     }
 
-    public static void beginFrame() {
-        if (instance != null) {
-            instance.framePrepared = false;
+    public static void beginFrame(RenderGlobal owner) {
+        // A worker may publish while setupTerrain is running. Consume its signal
+        // before the traversal decision, including before the first GPU upload.
+        if (VISIBILITY_DIRTY.get() && VISIBILITY_DIRTY.getAndSet(false))
+            owner.setDisplayListEntitiesDirty();
+        NativeTerrainRenderer renderer = instance;
+        if (renderer != null) {
+            Runnable release;
+            while ((release = renderer.retirements.poll()) != null) release.run();
+            renderer.framePrepared = false;
             // OptiFine swaps its active visible list for the shadow pass, whose
             // traversal bypasses the ordinary camera BFS. Never reuse that
             // pass's queue for the main camera (or vice versa).
-            if (instance.shaderPack) instance.drawQueueDirty = true;
+            if (renderer.shaderPack) renderer.drawQueueDirty = true;
         }
+    }
+
+    /** A clean slot can move onto a column whose network update already arrived. */
+    public static void onReposition(RenderChunk chunk, int x, int z) {
+        if (chunk.needsUpdate() || OptimizerRegistry.isRuntimePaused()) return;
+        // Missing columns receive the normal render update when their data arrives.
+        // Do not schedule sixteen speculative rebuilds or load a column here.
+        World world = chunk.getWorld();
+        if (world != null && world.getChunkProvider().getLoadedChunk(x >> 4, z >> 4) != null)
+            chunk.setNeedsUpdate(false);
     }
 
     /** Published with the compiled mesh, including DUMMY on cancellation. */
     public static void publish(RenderChunk chunk, CompiledChunk compiled) {
+        NativeTerrainRenderer renderer = instance;
         Section section = (Section) ((NativeTerrainChunkAccessor) chunk).ice$nativeSection();
-        if (section != null) {
+        if (section != null && renderer != null) {
+            int previous = section.activeMask;
             section.publish(compiled);
-            int retired = section.residentMask & ~section.activeMask;
-            if (retired != 0) retireLayers(section, compiled, retired);
+            int resident = section.residentMask, active = section.activeMask;
+            // An air section can open a path for the next traversal without
+            // invalidating commands between two layers of the current frame.
+            if (((previous ^ active) & resident) != 0) {
+                renderer.framePrepared = false;
+                renderer.drawQueueDirty = true;
+            }
+            int retired = resident & ~active;
+            if (retired != 0) renderer.retireLayers(section, compiled, retired);
         }
-        if (instance != null) {
-            instance.framePrepared = false;
-            instance.drawQueueDirty = true;
-        }
+        // Empty builds and direct uploads never enter the upload queue that
+        // normally invalidates RenderGlobal's list. They can open paths through
+        // previously opaque DUMMY sections even when the camera stays still.
+        if (compiled != CompiledChunk.DUMMY && !OptimizerRegistry.isRuntimePaused())
+            VISIBILITY_DIRTY.set(true);
     }
 
-    private static void retireLayers(Section section, CompiledChunk compiled, int mask) {
-        Minecraft client = Minecraft.getMinecraft();
-        if (client.isCallingFromMinecraftThread()) {
+    private void retireLayers(Section section, CompiledChunk compiled, int mask) {
+        if (Thread.currentThread() == renderThread) {
             while (mask != 0) {
                 int layer = Integer.numberOfTrailingZeros(mask);
                 Mesh mesh = section.layers[layer];
@@ -194,7 +230,10 @@ public final class NativeTerrainRenderer {
             // Capture the identities: a delayed release must never remove a newer mesh.
             Mesh[] previous = section.layers.clone();
             int removed = mask;
-            client.addScheduledTask(() -> {
+            // Publication holds RenderChunk's compiled lock. Never acquire the
+            // client's scheduled-task lock here: a reload takes them in reverse.
+            // Keeping this queue on the renderer also isolates old worlds.
+            retirements.offer(() -> {
                 if (section.chunk.getCompiledChunk() != compiled) return;
                 for (int layer = 0; layer < previous.length; layer++)
                     if ((removed & (1 << layer)) != 0 && previous[layer] != null)
@@ -350,33 +389,52 @@ public final class NativeTerrainRenderer {
         mesh.faceMask = mask;
     }
 
-    private void updateMaterialIndices(Mesh mesh,int mask) {
-        NativeTerrainMaterials materials=mesh.materials;
-        int[] used=new int[mesh.allocation.parts()];
-        mesh.materialDrawCount=0;
-        for(int run=0;run<materials.first.length;run++) {
-            int first=materials.first[run],end=first+materials.count[run];
-            while(first<end) {
-                int part=first/PART_VERTICES,base=part*PART_VERTICES;
-                int count=Math.min(end-first,PART_VERTICES-(first-base));
-                int uploadOffset=indexUpload.position();
-                if(mesh.faces!=null)mesh.faces.writeShortIndices(indexUpload,mask,first,count,base);
-                else NativeTerrainSequentialIndices.append(indexUpload, first-base, count);
-                int written=(indexUpload.position()-uploadOffset)/2;
-                if(written!=0) {
-                    int destination=mesh.allocation.indexFirst(part)+used[part];
-                    int slot=indexCopyCount++*3;
-                    if(slot+3>indexCopies.length)indexCopies=Arrays.copyOf(indexCopies,indexCopies.length*2);
-                    indexCopies[slot]=uploadOffset;indexCopies[slot+1]=destination;indexCopies[slot+2]=written*2;
-                    int draw=mesh.materialDrawCount++*4;
-                    if(mesh.materialDraws==null)mesh.materialDraws=new int[32];
-                    if(draw+4>mesh.materialDraws.length)mesh.materialDraws=Arrays.copyOf(mesh.materialDraws,mesh.materialDraws.length*2);
-                    mesh.materialDraws[draw]=written;mesh.materialDraws[draw+1]=destination;
-                    mesh.materialDraws[draw+2]=mesh.allocation.vertexFirst(part);
-                    mesh.materialDraws[draw+3]=materials.texture(run);
-                    used[part]+=written;
+    private void updateMaterialIndices(Mesh mesh, int mask) {
+        NativeTerrainMaterials materials = mesh.materials;
+        // Opaque material grouping can revisit a part. Reuse render-thread
+        // scratch, resetting every part of this mesh before the first run.
+        int parts = mesh.allocation.parts();
+        if (materialIndexCounts == null || materialIndexCounts.length < parts)
+            materialIndexCounts = new int[parts];
+        else Arrays.fill(materialIndexCounts, 0, parts, 0);
+        int lastPart = -1, lastCopy = -1;
+        mesh.materialDrawCount = 0;
+        for (int run = 0; run < materials.first.length; run++) {
+            int first = materials.first[run], end = first + materials.count[run];
+            while (first < end) {
+                int part = first / PART_VERTICES, base = part * PART_VERTICES;
+                int count = Math.min(end - first, PART_VERTICES - (first - base));
+                int uploadOffset = indexUpload.position();
+                if (mesh.faces != null) mesh.faces.writeShortIndices(indexUpload, mask, first, count, base);
+                else NativeTerrainSequentialIndices.append(indexUpload, first - base, count);
+                int written = (indexUpload.position() - uploadOffset) / 2;
+                if (written != 0) {
+                    int destination = mesh.allocation.indexFirst(part) + materialIndexCounts[part];
+                    // Draws keep their texture and order. Only combine adjacent
+                    // transfers within this part; destinations count shorts.
+                    if (part == lastPart && indexCopies[lastCopy] + indexCopies[lastCopy + 2] == uploadOffset
+                            && indexCopies[lastCopy + 1] + indexCopies[lastCopy + 2] / 2 == destination) {
+                        indexCopies[lastCopy + 2] += written * 2;
+                    } else {
+                        lastPart = part;
+                        lastCopy = indexCopyCount++ * 3;
+                        if (lastCopy + 3 > indexCopies.length)
+                            indexCopies = Arrays.copyOf(indexCopies, indexCopies.length * 2);
+                        indexCopies[lastCopy] = uploadOffset;
+                        indexCopies[lastCopy + 1] = destination;
+                        indexCopies[lastCopy + 2] = written * 2;
+                    }
+                    int draw = mesh.materialDrawCount++ * 4;
+                    if (mesh.materialDraws == null) mesh.materialDraws = new int[32];
+                    if (draw + 4 > mesh.materialDraws.length)
+                        mesh.materialDraws = Arrays.copyOf(mesh.materialDraws, mesh.materialDraws.length * 2);
+                    mesh.materialDraws[draw] = written;
+                    mesh.materialDraws[draw + 1] = destination;
+                    mesh.materialDraws[draw + 2] = mesh.allocation.vertexFirst(part);
+                    mesh.materialDraws[draw + 3] = materials.texture(run);
+                    materialIndexCounts[part] += written;
                 }
-                first+=count;
+                first += count;
             }
         }
     }
@@ -390,16 +448,37 @@ public final class NativeTerrainRenderer {
     public static long geometryCapacityBytes() { return instance == null ? 0 : instance.backend.geometryCapacityBytes(); }
 
     public static void reset(boolean contextValid) {
+        reset(contextValid, false);
+    }
+
+    /** A resource-only reload may leave the current ViewFrustum in service. */
+    public static void invalidateMeshes(boolean contextValid) {
+        reset(contextValid, true);
+    }
+
+    private static void reset(boolean contextValid, boolean rebuild) {
         generation++;
-        NativeTerrainPausedMaterials.clear();
+        if (!rebuild) VISIBILITY_DIRTY.set(false);
+        if (NativeTerrainPausedMaterials.reset(rebuild)) VISIBILITY_DIRTY.set(true);
         NativeTerrainVisibility.reset();
         NativeTerrainRenderer old = instance;
         instance = null;
         if (old == null) return;
         if (contextValid) old.backend.delete();
-        for (Mesh mesh : old.meshes.values())
-            ((NativeTerrainChunkAccessor) mesh.section.chunk).ice$nativeSection(null);
+        old.meshes.forEach((buffer, mesh) -> {
+            if (rebuild) ((ChunkVertexBufferAccessor) buffer).ice$setVertexCount(0);
+            RenderChunk chunk = mesh.section.chunk;
+            NativeTerrainChunkAccessor access = (NativeTerrainChunkAccessor) chunk;
+            if (access.ice$nativeSection() != mesh.section) return;
+            access.ice$nativeSection(null);
+            if (rebuild) {
+                // Detach once per section before cancellation publishes DUMMY.
+                chunk.stopCompileTask();
+                chunk.setNeedsUpdate(false);
+            }
+        });
         old.meshes.clear();
+        if (rebuild) VISIBILITY_DIRTY.set(true);
     }
 
     static final class Section {

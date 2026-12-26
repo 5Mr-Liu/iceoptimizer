@@ -442,9 +442,21 @@ Profiler 的线程发现仍按配置周期执行，但发现结果会编译为�
 
 ## 32. 区块 NBT 并行压缩与顺序提交
 
-`ChunkSaveCompressionAdapter` 在 `AnvilChunkLoader` 把完整 NBT 快照放入 pending Map 后提交一个身份绑定任务。Worker 不访问 World/Chunk/Entity，只对该快照执行 `CompressedStreamTools.write` 和 zlib Deflate；线程池固定从 1 个安全 Worker 启动，只根据已观察到的队列饱和、FILE_IO 等待和结果内存压力，以迟滞反馈在 1–4 间调节，CPU 数、最大堆和硬件身份不选择 Worker 档位。队列和结果总字节仍有硬上限。
+`ChunkSaveCompressionAdapter` 在 `AnvilChunkLoader` 构造器里替换待写表的创建调用。Forge 和 FermiumMixins 1.0.10 的 MC-119971 补丁都通过该表的 `put` 提交 NBT 快照。首次入队时先登记预压缩任务，再发布快照，最后提交任务。后台线程只对已构建的快照执行 `CompressedStreamTools.write` 和 zlib Deflate。线程池根据队列饱和度、文件线程等待和结果内存压力在 1–4 个线程之间调节。
 
-FILE_IO 线程从原 pending Map 取得同一个 NBT 身份后等待对应任务，随后通过 Core-only `RegionFileRawWriteAccessor` 调用原同步 raw write，因而 pending Map 迭代、RegionFile 写入和磁盘格式都不变。Accessor 缺失、队列拒绝、结果大于 16 MiB、代际变化、压缩错误或取消时 wrapper 调用保留的原 `func_183013_b`。取消任务主动 count down，确保线程池关闭不会让 FILE_IO 永久等待。
+同一坐标连续更新时，尚未开始的任务可以改为压缩最新快照。旧任务已经开始或完成时，停止对这个待写条目做预压缩，保留最新 NBT 交给原写入方法。文件线程已经领取的任务保留原快照和缓冲区所有权，直至同步写入返回。暂停和重置只取消可选的预压缩工作。
+
+压缩输出缓冲区从 4 KiB 起按需倍增，单块上限 16 MiB。扩容时同时计算新旧数组的占用，活跃缓冲区受原有总额度限制。4、8、16、32、64 KiB 五个规格各最多缓存 8 个空闲数组，空闲容量合计至多 992 KiB。较大数组不进入复用池。
+
+定时自动保存按维度分批处理。每个允许保存的 tick 至少处理剩余区块数除以剩余 tick 数向上取整的数量，以满足 100 个允许保存的 tick 的完成期限。保底数量不足 24 时，可在 2 ms 软预算内继续处理到 24 个。计时只在完整区块之间进行，显式保存和退出排空不受该预算限制。
+
+在 Forge 的保存路径中，写盘期间同一坐标仍可提交新快照。待写表保留最新快照，旧写入结束时仅移除与自己是同一对象的条目。区块重载命中待写数据时会深拷贝 NBT，避免游戏修改写盘线程正在读取的数组。保留 FermiumMixins 的 MC-119971 注入点。该补丁启用时，由它管理待写和写入中的快照。
+
+RLCraft Dregora 1.1.2b 用 `_MixinBootstrap-1.1.0.jar` 加载 Mixin 0.8.4。该版本可能将 Fermium 的待写表初始化插在 Forge 赋值之后，覆盖 ICE 创建的表。ICE 在转换已混入的类时或在 Mixin 的 `postApply` 阶段识别这组连续赋值，仅去掉覆盖待写表的空 `HashMap` 初始化，保留独立的 `chunksInWrite`。若运行时仍使用 Fermium 的普通表，队列检查和按对象身份清理采用与 Fermium 相同的加载器锁。验证时需检查实际加载器与写入队列引用同一张表，并核对预压缩写入计数增量。
+
+每个 `AnvilChunkLoader` 有独立的 `ChunkSaveQueue`。后台写入和同步刷新共用一把写锁，提交快照无需等待磁盘。文件线程即将移除空队列时会再次检查待写表。队列再次启动会使用新对象，避免 Forge 将新的写入请求误判为已经入队。正常退出和卸载维度时，`WorldServer.flush` 先完成剩余的分批保存，对已安装队列补丁的加载器执行同步刷新，再由原存档处理器等待文件线程并关闭区域文件。
+
+FILE_IO 线程取得快照后等待对应的压缩任务，随后通过 `RegionFileRawWriteAccessor` 调用原同步写入方法，磁盘格式保持不变。接口缺失、队列拒绝、压缩结果大于 16 MiB、压缩代次变化、压缩出错或任务取消时，调用保留的原 `func_183013_b`。取消任务会唤醒等待线程。实际写入异常仍由 Forge 报告，进程被强制终止时无法执行退出刷新。
 
 每个压缩 Worker 惰性持有自己的 `Deflater`；`ThreadPoolExecutor` Worker 真正退出时由包装 Runnable 显式执行 `Deflater.end()` 并移除 ThreadLocal。主异常、清理异常和包装型 fatal 按 fatal 优先规则聚合，既不泄漏 native zlib 状态，也不以清理异常覆盖原保存异常。
 

@@ -5,6 +5,7 @@ param(
     [string]$OutputDirectory = 'build/gl21-compat',
     [switch]$Gl43,
     [switch]$MultiTexture,
+    [switch]$CrossDirectBudget,
     [switch]$Churn
 )
 $ErrorActionPreference = 'Stop'
@@ -45,6 +46,7 @@ try {
         & "$JavaBin/java.exe" "-Djava.library.path=$Natives" "-Dorg.lwjgl.librarypath=$Natives" `
             "-Dice.probe.gl43=$($Gl43.IsPresent.ToString().ToLowerInvariant())" `
             "-Dice.probe.multitexture=$($MultiTexture.IsPresent.ToString().ToLowerInvariant())" `
+            "-Dice.probe.crossDirectBudget=$($CrossDirectBudget.IsPresent.ToString().ToLowerInvariant())" `
             -cp "$iceClasses;$iceCp" $iceMain *> $iceLog
         $iceExit = $LASTEXITCODE
     }

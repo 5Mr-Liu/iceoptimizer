@@ -14,13 +14,15 @@ final class SrpMixinExtensionRegistrar {
     static void register() {
         if (registered) return;
         ClassLoader loader = SrpMixinExtensionRegistrar.class.getClassLoader();
-        if (loader.getResource("srpmixins/mixin/deterrenttweaks/InfestationOverhaul.class") == null) return;
         try {
+            boolean srp = loader.getResource("srpmixins/mixin/deterrenttweaks/InfestationOverhaul.class") != null;
+            boolean fermium = loader.getResource("fermiummixins/mixin/vanilla/AnvilChunkLoader_DataFixMixin.class") != null;
+            if (!srp && !fermium) return;
             Class<?> environmentType = Class.forName("org.spongepowered.asm.mixin.MixinEnvironment", false, loader);
             Object environment = environmentType.getMethod("getCurrentEnvironment").invoke(null);
             Object transformer = environmentType.getMethod("getActiveTransformer").invoke(environment);
             if (transformer == null) {
-                LOGGER.warn("ICE SRP post-mixin optimization could not register: Mixin has no active transformer");
+                LOGGER.warn("ICE could not register postApply hooks because Mixin has no active transformer");
                 return;
             }
             Method extensionsMethod = transformer.getClass().getMethod("getExtensions");
@@ -33,12 +35,13 @@ final class SrpMixinExtensionRegistrar {
             // Some early mixins may already have selected their extensions for this phase.
             extensions.getClass().getMethod("select", environmentType).invoke(extensions, environment);
             registered = true;
-            LOGGER.info("ICE registered SRP optimization in Mixin postApply");
+            if (srp) LOGGER.info("ICE registered SRP optimization in Mixin postApply");
+            if (fermium) LOGGER.info("ICE registered Fermium chunk save compatibility in Mixin postApply");
         } catch (ClassNotFoundException absent) {
             // Mixin remains an optional integration, never a hard startup dependency.
         } catch (Throwable error) {
             HookFatalErrors.rethrowIfFatal(error);
-            LOGGER.error("ICE could not register SRP post-mixin optimization", error);
+            LOGGER.error("ICE could not register Mixin postApply hooks", error);
         }
     }
 }

@@ -1,6 +1,7 @@
 package dev.rlcraft.ice.optimizer.client;
 
 import dev.rlcraft.ice.early.EarlyRendererOwnership;
+import dev.rlcraft.ice.optimizer.render.terrain.NativeTerrainRenderer;
 import dev.rlcraft.ice.optimizer.runtime.ClientEpochs;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -11,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.WorldClient;
+import net.minecraft.client.renderer.texture.TextureMap;
+import net.minecraftforge.client.event.TextureStitchEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
 import org.junit.After;
 import org.junit.Before;
@@ -94,6 +97,23 @@ public class ClientWorldLifecycleTest {
         runtime.worldChanged();
         assertEquals(Arrays.asList("drain@0", "rebuild@0"), terrain);
         assertEquals(2, epochs.currentWorldGeneration());
+    }
+
+    @Test public void stitchingModTexturesKeepsNativeMeshesUntilTheBlockAtlasChanges() throws Exception {
+        TextureMap blocks = (TextureMap) unsafe().allocateInstance(TextureMap.class);
+        Field blockAtlas = Minecraft.class.getDeclaredField("textureMapBlocks");
+        blockAtlas.setAccessible(true);
+        blockAtlas.set(minecraft, blocks);
+        Field generation = NativeTerrainRenderer.class.getDeclaredField("generation");
+        generation.setAccessible(true);
+        long start = generation.getLong(null);
+        long atlas = epochs.currentAtlasGeneration();
+        controller.onTextureStitch(new TextureStitchEvent.Post((TextureMap) unsafe().allocateInstance(TextureMap.class)));
+        assertEquals(start, generation.getLong(null));
+        assertEquals(atlas + 1, epochs.currentAtlasGeneration());
+        controller.onTextureStitch(new TextureStitchEvent.Post(blocks));
+        assertEquals(start + 1, generation.getLong(null));
+        assertEquals(atlas + 2, epochs.currentAtlasGeneration());
     }
 
     private void startFrame() {

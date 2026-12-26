@@ -34,10 +34,10 @@ public final class ModelStateBatchBridge {
         // A leaf cannot save any state calls; avoid runtime gates and tree scans.
         if (children == null || children.getClass() != ArrayList.class
             || children.isEmpty()) return false;
-        State state = STATES.get();
-        if (state.scopeOpened) return false;
         ModernRendererRuntime runtime = ClientOptimizerRuntime.INSTANCE.modernRenderer();
         if (runtime == null) return false;
+        State state = STATES.get();
+        if (state.scopeOpened) return false;
         LwjglModelMeshCache cache = runtime.modelStateBatchCandidate();
         if (cache == null) return false;
         state.cache = cache;
@@ -74,10 +74,10 @@ public final class ModelStateBatchBridge {
     public static int beginRoots(Object owner, int kind) {
         if (!(kind == 1 && owner instanceof ModelBiped)
             && !(kind == 2 && owner instanceof ModelQuadruped)) return 0;
-        State state = STATES.get();
-        if (state.scopeOpened) return 0;
         ModernRendererRuntime runtime = ClientOptimizerRuntime.INSTANCE.modernRenderer();
         if (runtime == null) return 0;
+        State state = STATES.get();
+        if (state.scopeOpened) return 0;
         LwjglModelMeshCache cache = runtime.modelStateBatchCandidate();
         if (cache == null) return 0;
         state.cache = cache;

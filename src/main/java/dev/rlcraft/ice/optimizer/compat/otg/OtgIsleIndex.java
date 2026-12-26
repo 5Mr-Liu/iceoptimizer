@@ -61,22 +61,27 @@ public final class OtgIsleIndex {
                 int ne = source[north + col + 2];
                 int sw = source[south + col];
                 int se = source[south + col + 2];
-                long ordinary = byHost[layer.ice$biomeId(nw)] & byHost[layer.ice$biomeId(ne)]
-                    & byHost[layer.ice$biomeId(sw)] & byHost[layer.ice$biomeId(se)];
-                long ocean = ((nw | ne | sw | se) & LAND) == 0 ? inOcean : 0;
-                output[row * width + col] = place(layer, source[middle + col], ordinary, ocean, x + col, z + row);
+                int center = source[middle + col];
+                long corners = byHost[layer.ice$biomeId(nw)];
+                if (corners != 0) corners &= byHost[layer.ice$biomeId(ne)];
+                if (corners != 0) corners &= byHost[layer.ice$biomeId(sw)];
+                if (corners != 0) corners &= byHost[layer.ice$biomeId(se)];
+                // Ocean rules can still match even if no ordinary rule accepts all four corners.
+                long ocean = ((nw | ne | sw | se | center) & LAND) == 0 ? inOcean : 0;
+                output[row * width + col] = (corners | ocean) == 0 ? center
+                    : place(layer, center, corners, ocean, x + col, z + row);
             }
         }
         return output;
     }
 
-    private int place(LayerAccess layer, int center, long ordinary, long ocean, int x, int z) {
-        long mask = eligible(layer, center, ordinary, ocean);
+    private int place(LayerAccess layer, int center, long corners, long ocean, int x, int z) {
+        long ordinary = matchingHosts(layer, center, corners);
+        long mask = ordinary | ocean;
         while (mask != 0) {
             long bit = Long.lowestOneBit(mask);
             int index = Long.numberOfTrailingZeros(bit);
-            int result = layer.ice$rollIsle(index, x, z, (center & LAND) == 0 && (ocean & bit) != 0,
-                (ordinary & byHost[layer.ice$biomeId(center)] & bit) != 0);
+            int result = layer.ice$rollIsle(index, x, z, (ocean & bit) != 0, (ordinary & bit) != 0);
             mask ^= bit;
             if (result != 0) {
                 int next = (center & (PRESERVED_FLAGS | LAND)) | BIOME_PRESENT | ISLAND | biomeIds[index];
@@ -84,14 +89,18 @@ public final class OtgIsleIndex {
                 if (next != center) {
                     center = next;
                     // Success can admit or exclude later rules. Earlier rules never get another draw.
-                    mask = eligible(layer, center, ordinary, ocean) & ~((bit - 1) | bit);
+                    long later = ~((bit - 1) | bit);
+                    ordinary = matchingHosts(layer, center, corners & later);
+                    // Placing an island can set LAND but never clears it.
+                    if ((center & LAND) != 0) ocean = 0;
+                    mask = ordinary | (ocean & later);
                 }
             }
         }
         return center;
     }
 
-    private long eligible(LayerAccess layer, int center, long ordinary, long ocean) {
-        return (ordinary & byHost[layer.ice$biomeId(center)]) | ((center & LAND) == 0 ? ocean : 0);
+    private long matchingHosts(LayerAccess layer, int center, long corners) {
+        return corners == 0 ? 0 : corners & byHost[layer.ice$biomeId(center)];
     }
 }

@@ -146,8 +146,9 @@ public final class ClientOptimizerController implements IResourceManagerReloadLi
 
     @SubscribeEvent
     public void onTextureStitch(TextureStitchEvent.Post event) {
-        ClientOptimizerRuntime.INSTANCE.atlasChanged();
-        if (event.getMap() == minecraft.getTextureMapBlocks()) publishTerrainTextures();
+        boolean blockAtlas = event.getMap() == minecraft.getTextureMapBlocks();
+        ClientOptimizerRuntime.INSTANCE.atlasChanged(blockAtlas);
+        if (blockAtlas) publishTerrainTextures();
     }
 
     private void publishTerrainTextures() {

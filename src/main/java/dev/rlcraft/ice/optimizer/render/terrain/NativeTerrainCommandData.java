@@ -18,10 +18,12 @@ final class NativeTerrainCommandData {
         return 0;
     }
 
-    void uploaded(int[] words, int bytes) {
+    void uploaded(int[] words, int bytes, int changedBytes) {
         int count = bytes / 4;
-        if (resident.length < count) resident = new int[count];
-        System.arraycopy(words, 0, resident, 0, count);
+        // Growth always uploads the full packet. Otherwise its command suffix
+        // can stay untouched here, just as it does in the GPU buffer.
+        if (resident.length < count) resident = new int[Math.max(count, resident.length * 2)];
+        System.arraycopy(words, 0, resident, 0, changedBytes / 4);
         length = count;
     }
 }

@@ -117,6 +117,128 @@ public final class ChunkSavePublicationTest {
         }
     }
 
+    @Test public void completingAnOldWriteDoesNotRetireAnEqualReplacement() {
+        Map<Object, Object> pending = new ConcurrentHashMap<Object, Object>();
+        NBTTagCompound old = snapshot(5), newer = old.copy();
+        assertEquals(old, newer);
+        assertNotSame(old, newer);
+        pending.put("chunk", newer);
+        ChunkSaveCompressionBridge.retire(pending, "chunk", old);
+        assertSame(newer, pending.get("chunk"));
+        ChunkSaveCompressionBridge.retire(pending, "chunk", newer);
+        assertTrue(pending.isEmpty());
+    }
+
+    @Test public void pendingMapRetargetsOneQueuedJobAndKeepsWorldsIndependent() throws Exception {
+        BlockedPool pool = new BlockedPool();
+        install(pool);
+        Object claimed = null, other = null;
+        try {
+            Map<Object, Object> first = ChunkSaveCompressionBridge.newPendingMap();
+            Map<Object, Object> second = ChunkSaveCompressionBridge.newPendingMap();
+            ChunkPos pos = new ChunkPos(8, 9);
+            NBTTagCompound current = snapshot(1), separate = snapshot(1);
+            first.put(pos, current);
+            second.put(pos, separate);
+            Object one = lookup(current);
+            assertNotNull(one);
+            for (int i = 2; i <= 256; i++) {
+                NBTTagCompound newer = snapshot(i);
+                assertSame(current, first.put(pos, newer));
+                assertNull(lookup(current));
+                assertSame(one, lookup(newer));
+                current = newer;
+            }
+            assertEquals(2, pool.getQueue().size());
+            claimed = claim(current);
+            other = claim(separate);
+            assertNotSame(claimed, other);
+            assertSame(current, first.get(pos));
+            pool.release.countDown();
+            assertEquivalent(current, awaitResult(claimed));
+            assertEquivalent(separate, awaitResult(other));
+        } finally {
+            pool.release.countDown();
+            if (claimed != null) discard(claimed);
+            if (other != null) discard(other);
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(2L, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test public void overwritingFinishedSpeculationLeavesOnlyLatestNbtForTheOrdinaryWriter() throws Exception {
+        Map<Object, Object> pending = ChunkSaveCompressionBridge.newPendingMap();
+        ChunkPos pos = new ChunkPos(1, -2);
+        NBTTagCompound initial = snapshot(1);
+        pending.put(pos, initial);
+        assertEquivalent(initial, awaitResult(lookup(initial)));
+        assertEquals(4096L, resultBytes().get());
+        NBTTagCompound latest = null;
+        for (int i = 2; i <= 100; i++) {
+            latest = snapshot(i);
+            pending.put(pos, latest);
+            assertNull(lookup(latest));
+            assertEquals(0L, resultBytes().get());
+        }
+        assertNull(lookup(initial));
+        ChunkSaveCompressionBridge.retire(pending, pos, initial);
+        assertSame(latest, pending.get(pos));
+        assertFalse(ChunkSaveCompressionBridge.tryWrite(directory.getRoot(), pos, latest));
+        ChunkSaveCompressionBridge.retire(pending, pos, latest);
+        assertTrue(pending.isEmpty());
+    }
+
+    @Test public void claimedResultStaysOwnedByIoDuringReplacementAndBufferReuse() throws Exception {
+        Map<Object, Object> pending = ChunkSaveCompressionBridge.newPendingMap();
+        NBTTagCompound first = snapshot(2), newer = snapshot(3);
+        pending.put("chunk", first);
+        Object task = claim(first);
+        try {
+            assertEquivalent(first, awaitResult(task));
+            pending.put("chunk", newer);
+            for (int i = 4; i < 40; i++) {
+                NBTTagCompound value = snapshot(i);
+                assertEquivalent(value, ChunkSaveCompressionBridge.compressForTest(value));
+            }
+            assertEquivalent(first, awaitResult(task));
+            assertSame(newer, pending.get("chunk"));
+            assertEquals(4096L, resultBytes().get());
+        } finally { discard(task); }
+    }
+
+    @Test public void outputGrowsOnDemandAndBudgetFailureReturnsAllStorage() throws Exception {
+        NBTTagCompound big = snapshot(10);
+        byte[] payload = new byte[150000];
+        new java.util.Random(43).nextBytes(payload);
+        big.setByteArray("payload", payload);
+        Map<Object, Object> pending = ChunkSaveCompressionBridge.newPendingMap();
+        pending.put("big", big);
+        Object task = claim(big);
+        try {
+            byte[] result = awaitResult(task);
+            assertEquivalent(big, result);
+            assertTrue(resultBytes().get() >= result.length);
+            assertTrue(resultBytes().get() < 2L * result.length);
+        } finally { discard(task); }
+        Method maximum = ChunkSaveCompressionBridge.class.getDeclaredMethod("maximumResultBytes");
+        maximum.setAccessible(true);
+        AtomicLong bytes = resultBytes();
+        long occupied = (Long) maximum.invoke(null) - 4096L;
+        assertTrue(bytes.compareAndSet(0L, occupied));
+        try {
+            NBTTagCompound small = snapshot(11);
+            assertEquivalent(small, ChunkSaveCompressionBridge.compressForTest(small));
+            pending.put("over-budget", big);
+            task = claim(big);
+            try {
+                assertNull(awaitResult(task));
+                assertSame(big, pending.get("over-budget"));
+                assertEquals(occupied, bytes.get());
+            } finally { discard(task); }
+        } finally { bytes.addAndGet(-occupied); }
+        assertEquivalent(big, ChunkSaveCompressionBridge.compressForTest(big));
+    }
+
     @Test public void replacingPendingValueNeverCancelsSaveAlreadyClaimedByIo() throws Exception {
         BlockedPool pool = new BlockedPool();
         install(pool);
@@ -222,6 +344,44 @@ public final class ChunkSavePublicationTest {
             assertNull(lookup(snapshot));
             assertEquals(0L, resultBytes().get());
         } finally { RegionFileCache.clearRegionFileReferences(); }
+    }
+
+    @Test public void pausedReplacementDoesNotRestartOrRetargetAQueuedWorker() throws Exception {
+        BlockedPool pool = new BlockedPool();
+        install(pool);
+        try {
+            Map<Object, Object> pending = ChunkSaveCompressionBridge.newPendingMap();
+            NBTTagCompound old = snapshot(9), latest = snapshot(10);
+            pending.put("chunk", old);
+            Object task = lookup(old);
+            OptimizerRegistry.setRuntimePaused(true);
+            ChunkSaveCompressionBridge.pause();
+            pending.put("chunk", latest);
+            assertSame(latest, pending.get("chunk"));
+            assertNull(lookup(old));
+            assertNull(lookup(latest));
+            assertTrue(done(task));
+            assertNull(field("executor").get(null));
+        } finally {
+            pool.release.countDown();
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(2L, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test public void pauseDuringPublicationKeepsNbtWithoutStartingAPool() throws Exception {
+        Map<Object, Object> pending = new ConcurrentHashMap<Object, Object>() {
+            @Override public Object put(Object key, Object value) {
+                OptimizerRegistry.setRuntimePaused(true);
+                ChunkSaveCompressionBridge.pause();
+                return super.put(key, value);
+            }
+        };
+        NBTTagCompound snapshot = snapshot(4);
+        ChunkSaveCompressionBridge.publish(pending, "chunk", snapshot);
+        assertSame(snapshot, pending.get("chunk"));
+        assertNull(lookup(snapshot));
+        assertNull(field("executor").get(null));
     }
 
     @Test public void resetBetweenPublicationAndSubmissionCompletesConsumer() throws Exception {

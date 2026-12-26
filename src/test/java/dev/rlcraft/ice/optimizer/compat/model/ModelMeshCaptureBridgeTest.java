@@ -2,6 +2,7 @@ package dev.rlcraft.ice.optimizer.compat.model;
 
 import static org.junit.Assert.assertEquals;
 
+import dev.rlcraft.ice.optimizer.client.ClientOptimizerRuntime;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Map;
@@ -12,6 +13,38 @@ public final class ModelMeshCaptureBridgeTest {
     @After
     public void reset() {
         ModelMeshCaptureBridge.resetForTest();
+    }
+
+    @Test
+    public void selectedRendererWithoutMeshDrainSkipsCaptureButStartupStillBalances() throws Exception {
+        ClientOptimizerRuntime runtime = ClientOptimizerRuntime.INSTANCE;
+        Field initialized = ClientOptimizerRuntime.class.getDeclaredField("initialized");
+        Field renderer = ClientOptimizerRuntime.class.getDeclaredField("modernRenderer");
+        initialized.setAccessible(true);
+        renderer.setAccessible(true);
+        boolean original = initialized.getBoolean(runtime);
+        Object previous = renderer.get(runtime);
+        Object owner = new Object();
+        try {
+            renderer.set(runtime, null);
+            initialized.setBoolean(runtime, true);
+            long begins = ModelMeshCaptureBridge.diagnostics().getCaptureBegins();
+            ModelMeshCaptureBridge.begin(owner);
+            assertEquals(0, ModelMeshCaptureBridge.captureDepthForTest());
+            ModelMeshCaptureBridge.captureQuad(null);
+            ModelMeshCaptureBridge.finish(owner);
+            ModelMeshCaptureBridge.begin(owner);
+            ModelMeshCaptureBridge.cancel(owner);
+            assertEquals(begins, ModelMeshCaptureBridge.diagnostics().getCaptureBegins());
+            initialized.setBoolean(runtime, false);
+            ModelMeshCaptureBridge.begin(owner);
+            assertEquals(1, ModelMeshCaptureBridge.captureDepthForTest());
+            ModelMeshCaptureBridge.finish(owner);
+            assertEquals(0, ModelMeshCaptureBridge.captureDepthForTest());
+        } finally {
+            renderer.set(runtime, previous);
+            initialized.setBoolean(runtime, original);
+        }
     }
 
     @Test

@@ -49,6 +49,17 @@ public final class NativeTerrainCompatibilityProbe {
                 if (pass == 1) {
                     int fill = NativeTerrainPages.PAGE_VERTICES - 70000 - (N / 2) * 4;
                     backend.upload(BufferUtils.createByteBuffer(fill * 28), fill);
+                    if (Boolean.getBoolean("ice.probe.crossDirectBudget")) {
+                        // Keep the first half of the scene resident. Upload the
+                        // other half past 192 MiB using a single reusable source.
+                        int page = NativeTerrainPages.PAGE_VERTICES;
+                        ByteBuffer source = BufferUtils.createByteBuffer(page * 28);
+                        long limit = 192L << 20;
+                        int pages = (int) (limit / source.capacity());
+                        for (int i = 0; i < pages; i++) backend.upload(source, page);
+                        if (backend.geometryCapacityBytes() <= limit) throw new AssertionError("Did not cross 192 MiB");
+                        System.out.println("resident_vertex_bytes=" + backend.geometryCapacityBytes());
+                    }
                 }
                 for(int n=pass;n<N;n+=2) {
                     ByteBuffer slice=vertices.duplicate(); slice.position(n*112); slice.limit((n+1)*112);

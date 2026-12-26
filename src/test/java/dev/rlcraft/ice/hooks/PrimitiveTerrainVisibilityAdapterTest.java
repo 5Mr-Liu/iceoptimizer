@@ -18,8 +18,13 @@ import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 import org.objectweb.asm.tree.analysis.Analyzer;
 import org.objectweb.asm.tree.analysis.BasicValue;
 import org.objectweb.asm.tree.analysis.BasicVerifier;
@@ -51,7 +56,68 @@ public final class PrimitiveTerrainVisibilityAdapterTest {
             assertTrue(writes[0]>=3);
             assertEquals(writes[0],countCalls(transformed,NativeTerrainFrameAdapter.RENDERER,"publish",
                 "(Lnet/minecraft/client/renderer/chunk/RenderChunk;Lnet/minecraft/client/renderer/chunk/CompiledChunk;)V"));
+            assertRepositionHook(transformed);
         } finally { dev.rlcraft.ice.early.EarlyRendererOwnership.initialize(false); }
+    }
+
+    private static void assertRepositionHook(byte[] transformed) {
+        assertEquals(1, countCallsInMethod(transformed, "func_189562_a", NativeTerrainFrameAdapter.RENDERER,
+            "onReposition", "(Lnet/minecraft/client/renderer/chunk/RenderChunk;II)V"));
+    }
+
+    @Test public void nativeSlotAndVisibilityHooksVerifyOnOptifineG5() throws Exception {
+        try (OptifinePatchedClassSupport support = OptifinePatchedClassSupport.openOrSkip()) {
+            byte[] chunk = support.patchAndRemap("bxr", "net.minecraft.client.renderer.chunk.RenderChunk");
+            dev.rlcraft.ice.early.EarlyRendererOwnership.initialize(false, true);
+            try {
+                byte[] transformed = transform(PrimitiveTerrainVisibilityAdapter.Part.RENDER_CHUNK,
+                    PrimitiveTerrainVisibilityAdapter.RENDER_CHUNK, chunk);
+                verify(transformed, PrimitiveTerrainVisibilityAdapter.RENDER_CHUNK);
+                assertRepositionHook(transformed);
+                byte[] original = support.patchAndRemap("buy", "net.minecraft.client.renderer.RenderGlobal");
+                byte[] global = transform(PrimitiveTerrainVisibilityAdapter.Part.RENDER_GLOBAL,
+                    PrimitiveTerrainVisibilityAdapter.RENDER_GLOBAL, original);
+                verify(global, PrimitiveTerrainVisibilityAdapter.RENDER_GLOBAL);
+                assertEquals(1, countCallsInMethod(global, "func_174970_a", NativeTerrainFrameAdapter.RENDERER,
+                    "beginFrame", "(Lnet/minecraft/client/renderer/RenderGlobal;)V"));
+                assertNearSubmissionCleanup(global);
+                assertEquals(countCallsInMethod(original, "func_174970_a",
+                        "java/util/Set", "remove", "(Ljava/lang/Object;)Z"),
+                    countCallsInMethod(global, NativeTerrainPauseAdapter.PREFIX + "func_174970_a",
+                        "java/util/Set", "remove", "(Ljava/lang/Object;)Z"));
+            } finally { dev.rlcraft.ice.early.EarlyRendererOwnership.initialize(false); }
+        }
+    }
+
+    private static void assertNearSubmissionCleanup(byte[] global) {
+        ClassNode type = new ClassNode();
+        new ClassReader(global).accept(type, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        int guards = 0;
+        for (MethodNode method : type.methods) {
+            if (!"func_174970_a".equals(method.name)) continue;
+            for (AbstractInsnNode insn : method.instructions.toArray()) {
+                if (!(insn instanceof MethodInsnNode) || !"func_178507_a".equals(((MethodInsnNode) insn).name)) continue;
+                int slot = ((VarInsnNode) insn.getPrevious()).var;
+                JumpInsnNode reject = (JumpInsnNode) insn.getNext();
+                assertEquals(Opcodes.IFEQ, reject.getOpcode());
+                java.util.List<String> cleaned = new java.util.ArrayList<>();
+                // Rejection must skip the dirty flag clear AND both removals.
+                for (AbstractInsnNode n = reject.getNext(); n != reject.label; n = n.getNext()) {
+                    if (!(n instanceof MethodInsnNode)) continue;
+                    MethodInsnNode call = (MethodInsnNode) n;
+                    assertEquals(slot, ((VarInsnNode) n.getPrevious()).var);
+                    if ("func_188282_m".equals(call.name)) cleaned.add("clear");
+                    else {
+                        assertEquals("java/util/Set", call.owner);
+                        assertEquals("remove", call.name);
+                        cleaned.add(((FieldInsnNode) n.getPrevious().getPrevious()).name);
+                    }
+                }
+                assertEquals(java.util.Arrays.asList("clear", "chunksToUpdatePrev", "chunksToUpdateForced"), cleaned);
+                guards++;
+            }
+        }
+        assertEquals(1, guards);
     }
     @Test public void nativeCapturedOptifineClassRetainsTheShaderTraversal() throws Exception {
         File captured = new File("C:/Users/32884/.codex/scratch/ice-fps-target/live-130-native-build3-coarse-v2/ice-benchmark/class-dump/net_minecraft_client_renderer_RenderGlobal.class");
@@ -68,7 +134,8 @@ public final class PrimitiveTerrainVisibilityAdapterTest {
             assertEquals(1,countCallsInMethod(transformed,NativeTerrainPauseAdapter.PREFIX + "func_174977_a",
                 ModernTerrainAdapter.CONTAINER,"func_178002_a",
                 "(Lnet/minecraft/client/renderer/chunk/RenderChunk;Lnet/minecraft/util/BlockRenderLayer;)V"));
-            assertEquals(1,countCalls(transformed,NativeTerrainFrameAdapter.RENDERER,"beginFrame","()V"));
+            assertEquals(1,countCalls(transformed,NativeTerrainFrameAdapter.RENDERER,"beginFrame",
+                "(Lnet/minecraft/client/renderer/RenderGlobal;)V"));
             assertEquals(1,countCalls(transformed,NativeTerrainFrameAdapter.RENDERER,"prepareLayer",
                 "(Ljava/lang/Object;Ljava/lang/Object;Lnet/minecraft/util/BlockRenderLayer;)I"));
             assertEquals(1,countCalls(transformed,NativeTerrainFrameAdapter.VISIBILITY,"traverse",

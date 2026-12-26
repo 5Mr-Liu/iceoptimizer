@@ -19,16 +19,29 @@ public final class QuarkItemSyncBridge {
     private QuarkItemSyncBridge() {
     }
 
-    public static int decision(EntityItem item, int age, int lifespan) {
+    public static int decision(EntityItem item, int age, int lifespan,
+                               Map<EntityItem, Integer> ages, Map<EntityItem, Integer> lifespans) {
         if (item == null) return USE_ORIGINAL;
         try {
-            if (!OptimizerBridge.isEnabled(MODULE)) return USE_ORIGINAL;
+            boolean enabled = OptimizerBridge.isEnabled(MODULE);
             synchronized (STATES) {
+                // Transfer ownership on this item's next server update. The F6
+                // client thread must never walk or mutate Quark's weak maps.
+                if (!enabled) {
+                    State old = STATES.remove(item);
+                    if (old != null) {
+                        ages.put(item, old.age);
+                        lifespans.put(item, old.lifespan);
+                    }
+                    return USE_ORIGINAL;
+                }
                 State previous = STATES.get(item);
                 if (previous == null) {
-                    STATES.put(item, new State(age, lifespan));
-                    activateOnce();
-                    return NO_SYNC;
+                    Integer oldAge = ages.remove(item);
+                    Integer oldLifespan = lifespans.remove(item);
+                    previous = new State(oldAge == null ? age : oldAge,
+                        oldLifespan == null ? lifespan : oldLifespan);
+                    STATES.put(item, previous);
                 }
                 boolean ageChanged = age != previous.age && age != previous.age + 1;
                 boolean lifespanChanged = lifespan != previous.lifespan;

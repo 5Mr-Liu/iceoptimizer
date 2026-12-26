@@ -36,7 +36,14 @@ final class NativeTerrainChunkScheduleAdapter {
             call.name = "func_178507_a"; // Existing distance-priority worker queue.
             LabelNode rejected = new LabelNode();
             setup.instructions.set(discard, new JumpInsnNode(Opcodes.IFEQ, rejected));
-            setup.instructions.insert(clear, rejected);
+            InsnList accepted = new InsnList();
+            // G5 merges the previous pending set back after visiting visible
+            // chunks. Its forced queue can also retain this chunk from an
+            // earlier pass. A second submission cancels the one just accepted.
+            removePending(accepted, owner, "chunksToUpdatePrev", ((VarInsnNode) chunkLoad).var);
+            removePending(accepted, owner, "chunksToUpdateForced", ((VarInsnNode) chunkLoad).var);
+            accepted.add(rejected);
+            setup.instructions.insert(clear, accepted);
             nearCalls++;
         }
         if (nearCalls != 1) throw new IllegalStateException("native near-rebuild call count changed");
@@ -61,16 +68,30 @@ final class NativeTerrainChunkScheduleAdapter {
             if (!isCall(node, "func_178516_a", "(J)Z")) continue;
             InsnList deadline = new InsnList();
             deadline.add(new InsnNode(Opcodes.POP2));
+            deadline.add(new InsnNode(Opcodes.DUP));
             deadline.add(new VarInsnNode(Opcodes.LLOAD, frameDeadline));
             deadline.add(new MethodInsnNode(Opcodes.INVOKESTATIC,
                 "dev/rlcraft/ice/optimizer/render/terrain/NativeTerrainChunkScheduler",
-                "uploadDeadline", "(J)J", false));
+                "uploadDeadline", "(L" + DISPATCHER + ";J)J", false));
             updates.instructions.insertBefore(node, deadline);
             uploads++;
         }
         if (uploads != 1 || immediateCalls > 1)
             throw new IllegalStateException("native frame chunk-update shape changed");
         NativeTerrainPauseAdapter.install(owner, updates, incoming);
+    }
+
+    private static void removePending(InsnList code, ClassNode owner, String name, int chunk) {
+        for (FieldNode field : owner.fields) {
+            if (!field.name.equals(name) || !field.desc.equals("Ljava/util/Set;")
+                || (field.access & Opcodes.ACC_STATIC) != 0) continue;
+            code.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            code.add(new FieldInsnNode(Opcodes.GETFIELD, owner.name, name, field.desc));
+            code.add(new VarInsnNode(Opcodes.ALOAD, chunk));
+            code.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/Set", "remove", "(Ljava/lang/Object;)Z", true));
+            code.add(new InsnNode(Opcodes.POP));
+            return;
+        }
     }
 
     private static boolean isCall(AbstractInsnNode node, String name, String descriptor) {

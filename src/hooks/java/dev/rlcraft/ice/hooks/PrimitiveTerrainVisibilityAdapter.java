@@ -701,6 +701,18 @@ final class PrimitiveTerrainVisibilityAdapter implements OptimizerBytecodeAdapte
             set.instructions.add(new FieldInsnNode(Opcodes.PUTFIELD, node.name, "ice$nativeSection", "Ljava/lang/Object;"));
             set.instructions.add(new InsnNode(Opcodes.RETURN));
             node.methods.add(set);
+            // Both vanilla and G5 stop the old task only on the coordinate-change
+            // branch. The unchanged branch is visited for every slot in the grid.
+            MethodNode position = requireMethod(node, "func_189562_a", "(III)V");
+            MethodInsnNode stop = uniqueCall(position, RENDER_CHUNK, "func_178585_h", "()V");
+            InsnList moved = new InsnList();
+            moved.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            // The slot still contains the OLD position at this point.
+            moved.add(new VarInsnNode(Opcodes.ILOAD, 1));
+            moved.add(new VarInsnNode(Opcodes.ILOAD, 3));
+            moved.add(new MethodInsnNode(Opcodes.INVOKESTATIC, NativeTerrainFrameAdapter.RENDERER,
+                "onReposition", "(L" + RENDER_CHUNK + ";II)V", false));
+            position.instructions.insert(stop, moved);
             // Includes publication and the DUMMY reset on cancellation/reposition.
             // Reclamation of invalid layers stays on the render thread.
             for (MethodNode method : node.methods) for (AbstractInsnNode n : method.instructions.toArray()) {

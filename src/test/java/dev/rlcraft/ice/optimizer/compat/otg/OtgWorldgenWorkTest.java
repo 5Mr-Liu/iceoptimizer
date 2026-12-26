@@ -95,6 +95,52 @@ public class OtgWorldgenWorkTest {
         assertEquals(3, columns.size()); assertNull(columns.get(OtgColumnCache.key(0, 0)));
         OptimizerRegistry.setRuntimePaused(true); assertNull(columns.get(OtgColumnCache.key(3, 3))); OptimizerRegistry.setRuntimePaused(false);
     }
+    @Test public void denseColumnKeysSpreadAcrossHashBucketsAndInvalidateOneChunk() {
+        OtgColumnCache columns = new OtgColumnCache(1024);
+        BitSet square = new BitSet(2048), diagonal = new BitSet(2048);
+        LocalMaterialData[] data = new LocalMaterialData[0];
+        for (int i = 0; i < 1024; i++) {
+            Long key = OtgColumnCache.key(-32 + (i & 31), -32 + (i >> 5));
+            square.set(columnBucket(key));
+            diagonal.set(columnBucket(OtgColumnCache.key(i, i)));
+            assertNull(columns.put(key, data));
+        }
+        assertEquals(1024, square.cardinality());
+        assertEquals(1024, diagonal.cardinality());
+        columns.invalidate(ChunkCoordinate.fromChunkCoords(-2, -1));
+        assertEquals(768, columns.size());
+        for (int x = -32; x < 0; x++) for (int z = -32; z < 0; z++) {
+            assertSame(x < -16 && z >= -16 ? null : data, columns.get(OtgColumnCache.key(x, z)));
+        }
+    }
+    private static int columnBucket(Long key) {
+        // JDK 8 HashMap spread and bucket mask for a 1024-entry FIFO at default load factor.
+        int hash = key.hashCode();
+        return (hash ^ (hash >>> 16)) & 2047;
+    }
+    @Test public void columnChunkLookupPreservesSignedExtremesAndFifoOrder() {
+        OtgColumnCache columns = new OtgColumnCache(3);
+        LocalMaterialData[] data = new LocalMaterialData[0];
+        Long first = OtgColumnCache.key(Integer.MIN_VALUE, Integer.MAX_VALUE);
+        Long second = OtgColumnCache.key(Integer.MAX_VALUE, Integer.MIN_VALUE);
+        Long neighbor = OtgColumnCache.key(Integer.MAX_VALUE, Integer.MIN_VALUE + 16);
+        Long sameChunk = OtgColumnCache.key(Integer.MAX_VALUE - 15, Integer.MIN_VALUE + 15);
+        columns.put(first, data);
+        columns.put(second, data);
+        columns.put(neighbor, data);
+        assertSame(data, columns.get(first));
+        columns.put(sameChunk, data);
+        assertNull(columns.get(first));
+        assertEquals(3, columns.size());
+        columns.invalidate(ChunkCoordinate.fromChunkCoords(Integer.MAX_VALUE >> 4, Integer.MIN_VALUE >> 4));
+        assertNull(columns.get(second));
+        assertNull(columns.get(sameChunk));
+        assertSame(data, columns.get(neighbor));
+        columns.put(first, data);
+        columns.invalidate(ChunkCoordinate.fromChunkCoords(Integer.MIN_VALUE >> 4, Integer.MAX_VALUE >> 4));
+        assertNull(columns.get(first));
+        assertEquals(1, columns.size());
+    }
     @Test public void registrationIsLazyAndRequestedMetadataStillHasIndependentTrees() throws Exception {
         Path fixtureRoot = Paths.get(".refactor-backups/1.0.24-worldgen/fixtures").toAbsolutePath();
         Files.createDirectories(fixtureRoot);

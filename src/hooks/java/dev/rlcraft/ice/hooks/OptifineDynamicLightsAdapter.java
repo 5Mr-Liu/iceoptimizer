@@ -81,9 +81,9 @@ final class OptifineDynamicLightsAdapter implements OptimizerBytecodeAdapter {
         if (updateRefreshes < 1) {
             throw new IllegalStateException("OptiFine update 未找到动态光表更新后的返回路径");
         }
-        injectRefreshBeforeAllReturns(requireNamedVoidMethod(node, "entityRemoved", 2));
-        injectRefreshBeforeAllReturns(requireNamedVoidMethod(node, "removeLights", 1));
-        injectRefreshBeforeAllReturns(requireNamedVoidMethod(node, "clear", 0));
+        injectRemovalRefresh(requireNamedVoidMethod(node, "entityRemoved", 2));
+        injectRefreshBeforeReturns(requireNamedVoidMethod(node, "removeLights", 1), -1);
+        injectRefreshBeforeReturns(requireNamedVoidMethod(node, "clear", 0), -1);
     }
 
     private static void wrapLightLevel(ClassNode node, MethodNode original) {
@@ -154,14 +154,39 @@ final class OptifineDynamicLightsAdapter implements OptimizerBytecodeAdapter {
         return returns.size();
     }
 
-    private static void injectRefreshBeforeAllReturns(MethodNode method) {
+    private static void injectRemovalRefresh(MethodNode method) {
+        MethodInsnNode remove = uniqueCall(method, MAP, "remove");
+        if (remove.getOpcode() != Opcodes.INVOKEVIRTUAL || !("(I)L" + LIGHT + ";").equals(remove.desc)) {
+            throw new IllegalStateException("OptiFine 动态光移除方法签名变化：" + remove.desc);
+        }
+        // G5 reports every entity unload. Keep the remove result until after monitorexit.
+        int removed = method.maxLocals++;
+        InsnList init = new InsnList();
+        init.add(new InsnNode(Opcodes.ACONST_NULL));
+        init.add(new VarInsnNode(Opcodes.ASTORE, removed));
+        method.instructions.insert(init);
+        InsnList capture = new InsnList();
+        capture.add(new InsnNode(Opcodes.DUP));
+        capture.add(new VarInsnNode(Opcodes.ASTORE, removed));
+        method.instructions.insert(remove, capture);
+        injectRefreshBeforeReturns(method, removed);
+    }
+
+    private static void injectRefreshBeforeReturns(MethodNode method, int removed) {
         List<AbstractInsnNode> returns = new ArrayList<AbstractInsnNode>();
         for (AbstractInsnNode instruction : method.instructions.toArray()) {
             if (instruction.getOpcode() == Opcodes.RETURN) returns.add(instruction);
         }
         if (returns.isEmpty()) throw new IllegalStateException(method.name + " 不含 RETURN");
         for (AbstractInsnNode instruction : returns) {
-            method.instructions.insertBefore(instruction, refreshInstructions());
+            InsnList refresh = refreshInstructions();
+            if (removed >= 0) {
+                LabelNode skip = new LabelNode();
+                refresh.insert(new JumpInsnNode(Opcodes.IFNULL, skip));
+                refresh.insert(new VarInsnNode(Opcodes.ALOAD, removed));
+                refresh.add(skip);
+            }
+            method.instructions.insertBefore(instruction, refresh);
         }
     }
 
