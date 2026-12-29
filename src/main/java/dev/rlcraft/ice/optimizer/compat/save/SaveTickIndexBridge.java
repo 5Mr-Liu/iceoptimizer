@@ -1,5 +1,6 @@
 package dev.rlcraft.ice.optimizer.compat.save;
 
+import dev.rlcraft.ice.optimizer.FatalErrors;
 import dev.rlcraft.ice.optimizer.OptimizationModule;
 import dev.rlcraft.ice.optimizer.bridge.OptimizerBridge;
 import java.util.AbstractList;
@@ -12,13 +13,16 @@ import java.util.NavigableSet;
 import java.util.SortedSet;
 import java.util.AbstractSet;
 import java.util.Comparator;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.world.NextTickListEntry;
 import net.minecraft.world.chunk.Chunk;
 import org.agrona.collections.Long2ObjectHashMap;
+import org.apache.logging.log4j.LogManager;
 
 /** World-owned ordered buckets, maintained by successful collection mutations. */
 public final class SaveTickIndexBridge {
     private static final int MODULE = OptimizationModule.VANILLA_SAVE_TICK_INDEX.ordinal();
+    private static final AtomicBoolean COMPATIBILITY_LOGGED = new AtomicBoolean();
     private SaveTickIndexBridge() { }
 
     public static List<NextTickListEntry> pendingBlockUpdates(PendingTickAccessor world,
@@ -26,11 +30,34 @@ public final class SaveTickIndexBridge {
         if (remove || !OptimizerBridge.isEnabled(MODULE)) {
             return world.ice$originalPendingBlockUpdates(chunk, remove);
         }
-        return pendingForChunk(world, chunk.x, chunk.z);
+        // Worldgen Mixins can replace the tree after WorldServer construction.
+        // Only use our index when both live collections still own their buckets.
+        Iterable<NextTickListEntry> tree = world.ice$pendingTickTree();
+        List<NextTickListEntry> current = world.ice$pendingTicksThisTick();
+        if (!(tree instanceof TickTree) || !(current instanceof TickList)) {
+            if (!COMPATIBILITY_LOGGED.get()) logCompatibilityOnce(tree, current);
+            return world.ice$originalPendingBlockUpdates(chunk, remove);
+        }
+        return pendingForChunk((TickTree) tree, (TickList) current, chunk.x, chunk.z);
     }
-    static List<NextTickListEntry> pendingForChunk(PendingTickAccessor world, int x, int z) {
-        Collection<NextTickListEntry> tree = ((TickTree) world.ice$pendingTickTree()).buckets.get(key(x, z));
-        Collection<NextTickListEntry> current = ((TickList) world.ice$pendingTicksThisTick()).buckets.get(key(x, z));
+
+    private static void logCompatibilityOnce(Object tree, Object current) {
+        if (!COMPATIBILITY_LOGGED.compareAndSet(false, true)) return;
+        try {
+            LogManager.getLogger("ICE Optimizer").info(
+                "ICE 检测到外部计划刻集合，已切换至兼容查询路径（待执行队列={}，当前刻列表={}）",
+                tree == null ? "null" : tree.getClass().getName(),
+                current == null ? "null" : current.getClass().getName());
+        } catch (Throwable error) {
+            // A broken log appender must not prevent the original save query.
+            FatalErrors.rethrowIfFatal(error);
+        }
+    }
+
+    static List<NextTickListEntry> pendingForChunk(TickTree pending, TickList active, int x, int z) {
+        long bucket = key(x, z);
+        Collection<NextTickListEntry> tree = pending.buckets.get(bucket);
+        Collection<NextTickListEntry> current = active.buckets.get(bucket);
         if (tree == null && current == null) return null;
         ArrayList<NextTickListEntry> result = new ArrayList<NextTickListEntry>(
             (tree == null ? 0 : tree.size()) + (current == null ? 0 : current.size()));

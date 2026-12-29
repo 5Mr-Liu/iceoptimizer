@@ -37,18 +37,18 @@ public final class SaveTickIndexBridgeTest {
         for(int x=-2;x<=3;x++) for(int z=-2;z<=3;z++) {
             List<NextTickListEntry> expected=new ArrayList<NextTickListEntry>();
             append(expected,world.tree,x,z); append(expected,world.current,x,z);
-            assertIdentity(expected.isEmpty()?null:expected,SaveTickIndexBridge.pendingForChunk(world,x,z));
+            assertIdentity(expected.isEmpty()?null:expected,SaveTickIndexBridge.pendingForChunk(world.tree, world.current,x,z));
         }
     }
     @Test public void firstLookupAlreadyHasBothOrderedCollectionsAndNegativeBorders() {
         World world = new World();
         NextTickListEntry a = entry(-2, -2, 20), b = entry(0, 0, 10), c = entry(-1, -1, 1);
         world.tree.add(a); world.tree.add(b); world.current.add(c);
-        assertIdentity(Arrays.asList(b, a, c), SaveTickIndexBridge.pendingForChunk(world, 0, 0));
-        assertIdentity(Arrays.asList(a, c), SaveTickIndexBridge.pendingForChunk(world, -1, -1));
-        assertNull(SaveTickIndexBridge.pendingForChunk(world, -2, -2));
-        List<NextTickListEntry> copy = SaveTickIndexBridge.pendingForChunk(world, 0, 0);
-        copy.clear(); assertEquals(3, SaveTickIndexBridge.pendingForChunk(world, 0, 0).size());
+        assertIdentity(Arrays.asList(b, a, c), SaveTickIndexBridge.pendingForChunk(world.tree, world.current, 0, 0));
+        assertIdentity(Arrays.asList(a, c), SaveTickIndexBridge.pendingForChunk(world.tree, world.current, -1, -1));
+        assertNull(SaveTickIndexBridge.pendingForChunk(world.tree, world.current, -2, -2));
+        List<NextTickListEntry> copy = SaveTickIndexBridge.pendingForChunk(world.tree, world.current, 0, 0);
+        copy.clear(); assertEquals(3, SaveTickIndexBridge.pendingForChunk(world.tree, world.current, 0, 0).size());
         assertEquals(0, world.originalCalls);
     }
     @Test public void randomActualMutationsAlwaysMatchOriginalFullScanAndIdentityOrder() {
@@ -81,7 +81,7 @@ public final class SaveTickIndexBridgeTest {
             for (int x = -5; x <= 5; x++) for (int z = -5; z <= 5; z++) {
                 List<NextTickListEntry> expected = new ArrayList<NextTickListEntry>();
                 append(expected, tree, x, z); append(expected, current, x, z);
-                assertIdentity(expected.isEmpty() ? null : expected, SaveTickIndexBridge.pendingForChunk(world, x, z));
+                assertIdentity(expected.isEmpty() ? null : expected, SaveTickIndexBridge.pendingForChunk(world.tree, world.current, x, z));
             }
         }
     }

@@ -10,6 +10,7 @@ import dev.rlcraft.ice.optimizer.OptimizationModule;
 import dev.rlcraft.ice.optimizer.OptimizerRegistry;
 import dev.rlcraft.ice.optimizer.compat.save.ChunkSaveCompressionBridge;
 import dev.rlcraft.ice.optimizer.compat.save.ChunkSaveQueue;
+import dev.rlcraft.ice.optimizer.compat.save.SaveFailureMonitor;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
@@ -72,6 +73,14 @@ public class ChunkSaveOverlapTest {
         open(isolated, true).fallback();
     }
 
+    @Test public void finalWriteErrorsAndSwallowedRegionErrorsEachCountOnce() throws Exception {
+        open(true).failedWrites();
+    }
+
+    @Test public void forgeWriterStillReportsFinalFailuresWithCompressionDisabled() throws Exception {
+        open(false).failedWrites();
+    }
+
     @Test public void publicationJustBeforeEmptyPollReturnsKeepsItsTicketAlive() {
         class Loader implements IThreadedFileIO {
             final Map<Integer, String> pending = new HashMap<>();
@@ -114,6 +123,7 @@ public class ChunkSaveOverlapTest {
         void separateWorlds(File second) throws Exception;
         void requeue() throws Exception;
         void fallback() throws Exception;
+        void failedWrites() throws Exception;
         void close();
     }
 
@@ -212,6 +222,36 @@ public class ChunkSaveOverlapTest {
             flush();
             assertEquals(1, breaker.snapshot().getFailures());
             assertPersisted(24);
+            // A recovered attempt must not contribute to the three-failure warning.
+            failRegionWrite();
+            failRegionWrite();
+            assertFalse(SaveFailureMonitor.INSTANCE.hasPendingWarning());
+        }
+
+        @Override public void failedWrites() throws Exception {
+            // DataOutput.writeUTF rejects this value in both the compressor and the Forge fallback.
+            NBTTagCompound broken = chest(4);
+            broken.setString("oversized", new String(new char[65536]));
+            addChunkToPending(POS, broken);
+            flush();
+            assertEquals(0, getPendingSaveCount());
+            assertFalse(SaveFailureMonitor.INSTANCE.hasPendingWarning());
+            failRegionWrite();
+            assertFalse(SaveFailureMonitor.INSTANCE.hasPendingWarning());
+            failRegionWrite();
+            assertTrue(SaveFailureMonitor.INSTANCE.hasPendingWarning());
+            addChunkToPending(POS, chest(7));
+            flush();
+            assertPersisted(7);
+        }
+
+        private void failRegionWrite() throws IOException {
+            ChunkPos position = new ChunkPos(-34, 67);
+            // RegionFile logs and consumes the resulting IOException before the loader sees it.
+            RegionFileCache.createOrLoadRegionFile(chunkSaveLocation, position.x, position.z).close();
+            addChunkToPending(position, chest(4));
+            flush();
+            assertEquals(0, getPendingSaveCount());
         }
 
         @Override protected Object[] checkedReadChunkFromNBT__Async(World world, int x, int z, NBTTagCompound data) {
@@ -276,6 +316,7 @@ public class ChunkSaveOverlapTest {
         Isolated() {
             super(ChunkSaveOverlapTest.class.getClassLoader());
             name(ANVIL, "addChunkToPending", ADD_PENDING, ADD_PENDING_DESC);
+            name(ANVIL, "saveChunk", "func_75816_a", SaveFailureHooks.SAVE_PARAMETERS + ")V");
             name(ANVIL, "writeChunkData", WRITE_DATA, WRITE_DATA_DESC);
             name(ANVIL, "writeNextIO", "func_75814_c", "()Z");
             name(ANVIL, "flush", "func_75818_b", "()V");
@@ -283,6 +324,7 @@ public class ChunkSaveOverlapTest {
             name(ANVIL, "chunksToSave", "field_75828_a", "");
             name(ANVIL, "chunksBeingSaved", "field_193415_c", "");
             name(REGION, "write", REGION_WRITE, REGION_WRITE_DESC);
+            name(REGION, "fileName", "field_76718_b", "");
             name(REGION, "getChunkDataOutputStream", REGION_OUTPUT, REGION_OUTPUT_DESC);
             name(REGION + "Cache", "getChunkOutputStream", "func_76552_d",
                 "(Ljava/io/File;II)Ljava/io/DataOutputStream;");

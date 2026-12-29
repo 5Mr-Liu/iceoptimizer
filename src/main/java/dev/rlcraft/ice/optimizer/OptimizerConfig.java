@@ -158,7 +158,8 @@ public final class OptimizerConfig {
 
         @Config.Comment({
             "Maintain ordered per-chunk scheduled-tick buckets at collection mutation time.",
-            "Saving queries use the current index directly; removal queries preserve the original path and ordering."
+            "When another mod replaces either collection, saves use the original query with that mod's changes.",
+            "Removal queries always preserve the original path and ordering."
         })
         public boolean vanillaSaveTickIndex = true;
 

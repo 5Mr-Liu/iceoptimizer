@@ -94,7 +94,8 @@ final class MinecraftAutosaveAdapter implements OptimizerBytecodeAdapter {
         MethodNode save = method(node, "func_186027_a", "(Z)Z");
         MethodNode tick = method(node, "func_73156_b", "()Z");
         MethodNode flush = method(node, "func_104112_b", "()V");
-        method(node, "func_73242_b", CHUNK); method(node, "func_73243_a", CHUNK);
+        SaveFailureHooks.onSave(node, method(node, "func_73242_b", CHUNK), 2);
+        SaveFailureHooks.onSave(node, method(node, "func_73243_a", CHUNK), 1);
         node.interfaces.add(ACCESS);
         node.fields.add(new FieldNode(Opcodes.ACC_PRIVATE | Opcodes.ACC_TRANSIENT | Opcodes.ACC_SYNTHETIC,
             CURSOR, "Ljava/lang/Object;", null, null));

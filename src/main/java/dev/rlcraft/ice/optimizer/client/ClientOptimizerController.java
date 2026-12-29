@@ -14,6 +14,7 @@ import dev.rlcraft.ice.optimizer.compat.texture.AnimatedTextureVisibilityBridge;
 import java.io.File;
 import java.util.List;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.toasts.SystemToast;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.client.resources.IReloadableResourceManager;
 import net.minecraft.client.resources.IResourceManager;
@@ -37,6 +38,7 @@ public final class ClientOptimizerController implements IResourceManagerReloadLi
     private Object lastWorld;
     private boolean reloadListenerRegistered;
     private boolean coreStatusChecked;
+    private volatile boolean pendingSaveWarning;
     private final RenderLifecycleMonitor renderLifecycle = new RenderLifecycleMonitor();
     private int shaderPollTicks;
     private KeyBinding toggleOptimizationsKey;
@@ -75,9 +77,20 @@ public final class ClientOptimizerController implements IResourceManagerReloadLi
         publishTerrainTextures();
     }
 
+    // The integrated server can fail during final flush, after the player has disconnected.
+    public void warnOnReturnToMenu() {
+        pendingSaveWarning = true;
+    }
+
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.START) return;
+        if (pendingSaveWarning && minecraft.world == null && minecraft.currentScreen != null) {
+            pendingSaveWarning = false;
+            minecraft.getToastGui().add(new SystemToast(SystemToast.Type.TUTORIAL_HINT,
+                new TextComponentTranslation("message.iceoptimizer.save_failed_title"),
+                new TextComponentTranslation("message.iceoptimizer.save_failed_hint")));
+        }
         observeWorld();
         toggleOptimizationsIfPressed();
         ClientOptimizerRuntime.INSTANCE.beginClientTick();

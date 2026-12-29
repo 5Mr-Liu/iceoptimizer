@@ -100,6 +100,11 @@ final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
 
     private static void transformAnvil(ClassNode node) {
         rejectMethod(node, ORIGINAL_WRITE, WRITE_DATA_DESC);
+        for (MethodNode method : node.methods) {
+            if ("func_75816_a".equals(method.name) && (SaveFailureHooks.SAVE_PARAMETERS + ")V").equals(method.desc)) {
+                SaveFailureHooks.onSave(node, method, 1);
+            }
+        }
         MethodNode pending = requireMethod(node, ADD_PENDING, ADD_PENDING_DESC);
         installSaveQueue(node, pending);
         MethodInsnNode put = uniqueCall(pending, Opcodes.INVOKEINTERFACE,
@@ -150,6 +155,16 @@ final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
         // Preserve Forge's error reporting without retrying a broken snapshot forever.
         wrapper.instructions.add(failed);
         retireSnapshot(wrapper.instructions);
+        // Both Forge and FermiumMixins call this writer. A failed speculative
+        // compression is harmless when the original writer succeeds.
+        wrapper.instructions.add(new VarInsnNode(Opcodes.ASTORE, 3));
+        wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        wrapper.instructions.add(new FieldInsnNode(Opcodes.GETFIELD, ANVIL, SAVE_DIRECTORY, "Ljava/io/File;"));
+        wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 3));
+        wrapper.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, SaveFailureHooks.MONITOR,
+            "recordWrite", "(Ljava/io/File;L" + CHUNK_POS + ";Ljava/lang/Throwable;)V", false));
+        wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 3));
         wrapper.instructions.add(new InsnNode(Opcodes.ATHROW));
         wrapper.tryCatchBlocks.add(new TryCatchBlockNode(start, done, failed, null));
         node.methods.add(wrapper);
@@ -362,6 +377,7 @@ final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
         }
         rejectMethod(node, RAW_ACCESS_METHOD, REGION_WRITE_DESC);
         MethodNode raw = requireMethod(node, REGION_WRITE, REGION_WRITE_DESC);
+        SaveFailureHooks.onSave(node, raw, 1);
         if ((raw.access & Opcodes.ACC_SYNCHRONIZED) == 0) {
             throw new IllegalStateException("RegionFile 原始写方法不再同步");
         }

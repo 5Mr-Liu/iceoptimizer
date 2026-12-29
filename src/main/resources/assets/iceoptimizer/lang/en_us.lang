@@ -3,3 +3,6 @@ key.iceoptimizer.toggle_optimizations=Pause/resume ICE optimizations
 message.iceoptimizer.paused=§e[ICE] Optimizations off; terrain rebuilding. F6 to resume
 message.iceoptimizer.resumed=§a[ICE] Optimizations resumed with previous settings
 message.iceoptimizer.toggle_unavailable=§c[ICE] Could not switch; current state unchanged
+message.iceoptimizer.chunk_save_failed=[ICE] Chunk save failures detected. Blocks and items may revert. Pause play and check logs/latest.log.
+message.iceoptimizer.save_failed_title=§c[ICE] Chunk save failed
+message.iceoptimizer.save_failed_hint=Check logs/latest.log

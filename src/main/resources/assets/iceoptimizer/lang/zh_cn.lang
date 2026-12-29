@@ -3,3 +3,6 @@ key.iceoptimizer.toggle_optimizations=暂停/恢复 ICE 优化
 message.iceoptimizer.paused=§e[ICE] 优化已关闭，地形正在重建；F6 恢复
 message.iceoptimizer.resumed=§a[ICE] 已按原配置恢复优化
 message.iceoptimizer.toggle_unavailable=§c[ICE] 未完成切换，当前状态保持不变
+message.iceoptimizer.chunk_save_failed=[ICE] 区块保存失败，方块和物品可能回档。请暂停操作并检查 logs/latest.log。
+message.iceoptimizer.save_failed_title=§c[ICE] 区块保存失败
+message.iceoptimizer.save_failed_hint=请检查 logs/latest.log

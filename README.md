@@ -1,10 +1,10 @@
 # ICE RLCraft Optimizer + ICE Performance Recorder
 
-> **[ICE 1.4 · 区块保存与地形显示优化](docs/ICE-1.4-RELEASE-NOTES.md)** · [正式版下载 / Releases](https://github.com/5Mr-Liu/iceoptimizer/releases)
+> **[ICE 1.4.1 · 区块保存兼容性修复与告警](docs/ICE-1.4.1-RELEASE-NOTES.md)** · [正式版下载 / Releases](https://github.com/5Mr-Liu/iceoptimizer/releases)
 
-ICE 1.4 修复了区块写盘时可能漏保存最新改动的问题，兼容 FermiumMixins 的区块保存补丁，并改善高空飞行和快速移动时的地形显示。
+ICE 1.4.1 修复了与 Worldgen Mixins 1.0.5 同时启用计划刻索引时区块保存失败的问题。首次切换到兼容查询时记录日志，短时间内多次保存失败会提醒玩家。升级前请备份存档。
 
-ICE 1.4 preserves newer chunk updates during writes, supports the FermiumMixins chunk save patch and improves terrain rendering during fast movement and high-altitude flight.
+ICE 1.4.1 fixes failed chunk saves when Worldgen Mixins 1.0.5 indexes pending ticks. ICE logs the first switch to the compatible query and warns players about repeated save failures. Back up your worlds before upgrading.
 
 变更与验证记录：[1.20.3 发布说明](docs/ICE-1.20.3-RELEASE-NOTES.md)、[精简候选记录](docs/ICE-SLIM-PLAYTEST-20261107.md)、[功能与卡顿审查](docs/ICE-1.20.1-TO-LOCAL-AUDIT-20261107.md)、[1.20.2 发布说明](docs/ICE-1.20.2-RELEASE-NOTES.txt)。历史实验记录中的功能不一定在当前版本启用。
 
@@ -30,11 +30,11 @@ Optimizer and Profiler can be installed independently, each with one JAR. Starti
 
 1. 完全退出 Minecraft，并备份实例。<br>Exit Minecraft completely and back up the instance.
 2. 从 `mods` 删除所有旧版 ICE Optimizer/Profiler JAR，禁止混装。<br>Remove every older ICE Optimizer/Profiler JAR from `mods`; never mix versions.
-3. 将 `ice-rlcraft-optimizer-1.4.jar` 放入 `mods`。<br>Place `ice-rlcraft-optimizer-1.4.jar` in `mods`.
+3. 将 `ice-rlcraft-optimizer-1.4.1.jar` 放入 `mods`。<br>Place `ice-rlcraft-optimizer-1.4.1.jar` in `mods`.
 4. 本次 Release 仅包含 Optimizer，不包含新构建的 Profiler；分析器可单独管理。<br>This release contains Optimizer only; no newly built Profiler is attached.
 5. 联机时，客户端与服务端必须使用相同版本的 optimizer。<br>For multiplayer, client and server must use the same optimizer version.
 
-下载本次 Release 的 JAR，或解压 `ice-rlcraft-optimizer-bundle-1.4.zip` 后取出 JAR。源码和构建证据 ZIP 供开发排查使用。自行构建的安装文件位于 `build/libs`，`build/intermediates` 是内部产物。<br>
+下载本次 Release 的 JAR，或解压 `ice-rlcraft-optimizer-bundle-1.4.1.zip` 后取出 JAR。源码和构建证据 ZIP 供开发排查使用。自行构建的安装文件位于 `build/libs`，`build/intermediates` 是内部产物。<br>
 Download the release JAR or extract the bundle ZIP. The source-and-build ZIP contains development evidence. Local builds place installation files in `build/libs`; `build/intermediates` contains internal artifacts.
 
 自有地形在图形上下文创建完成后自动选择一次：支持 **OpenGL 4.3** 时使用原后端，否则使用 **OpenGL 2.1/gl4es 兼容后端**，低于 2.1 明确报错。旧 `nativeTerrainOpenGl21` 配置不再参与选择。兼容后端使用共享固定容量缓冲页，新增页不读回或搬动旧网格；全局 VBO 判断保持原样，仅接管 ICE 地形入口。该调整已纳入 1.20.3，详见 [实现与验证说明](docs/OPENGL-21-COMPATIBILITY.md)。
@@ -125,6 +125,7 @@ The 1.20.3 release runs the regular and final-artifact startup suites, metadata 
 
 ## 文档 / Documentation
 
+- [1.4.1 发布说明 / Release notes](docs/ICE-1.4.1-RELEASE-NOTES.md)
 - [1.4 发布说明 / Release notes](docs/ICE-1.4-RELEASE-NOTES.md)
 - [1.3 发布说明 / Release notes](docs/ICE-1.3-RELEASE-NOTES.md)
 - [1.20.5 发布说明 / Release notes](docs/ICE-1.20.5-RELEASE-NOTES.md)

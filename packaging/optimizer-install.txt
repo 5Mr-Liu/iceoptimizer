@@ -1,24 +1,26 @@
-ICE 1.4 · 区块保存与地形显示优化
-2026-12-26
+ICE 1.4.1 · 区块保存兼容性修复与告警
+2026-12-29
 
-适用于 Minecraft 1.12.2 / Forge 14.23.5.2860 / RLCraft Dregora 和 Dregora Parasited Nov30-2026#2。
+适用于 Minecraft 1.12.2 / Forge 14.23.5.2860 / RLCraft Dregora 和 Dregora Parasited Dec29-2026#2。
 
 安装
 ----
 1. 完全退出客户端和服务端，备份存档和配置。
 2. 把 mods 目录里所有旧 ICE Optimizer JAR 移出并保留备份，
    包括 local-test/slim 候选以及旧 Main/Core 拆分包。
-3. 将 ice-rlcraft-optimizer-1.4.jar 放入 mods。
+3. 将 ice-rlcraft-optimizer-1.4.1.jar 放入 mods。
    不要把 ZIP 放入 mods，不要同时安装多个 ICE Optimizer 版本。
-4. 联机客户端和服务端都升级到 1.4。
-   可以保留 config/ice-optimizer.cfg，无需删除配置或存档。
-5. 启动游戏，确认日志中显示 1.4-20261226。
+4. 联机客户端和服务端都升级到 1.4.1。可以保留 config/ice-optimizer.cfg。
+   为兼容 Worldgen Mixins 而关闭的 vanillaSaveTickIndex 可以恢复为 true。
+5. 启动游戏，确认日志中显示 1.4.1-20261229。
 
 本次修改
 --------
-修复区块写盘时可能漏保存最新改动的问题，正常退出时等待待写区块保存完成。
-可以保留 FermiumMixins 及其 MC-119971 补丁。自动保存分批执行，减少重复压缩。
-改善高空飞行和快速移动时的地形显示。
+兼容 Worldgen Mixins 1.0.5 的计划刻队列，避免保存区块时类型转换失败。
+首次检测到外部计划刻集合时记录一次兼容日志。整合包原有的 pending_tick_lookup 可以保持开启。
+10 秒内检测到 3 次区块保存失败会向在线玩家发出提醒，提醒间隔至少 30 秒。
+遇到告警请暂停操作，保留 logs/latest.log，检查日志中的异常和区块坐标。
+升级无法找回此前未写入磁盘的方块和物品。请用备份副本验证旧世界。
 
 启用与兼容
 ----------
@@ -33,5 +35,6 @@ F6 暂停/恢复可切换的优化；切换会重建网格，等加载稳定后�
 光影包自身的硬件要求仍适用，不同显卡、驱动及 Android/gl4es 需实测。
 
 本包只含优化器，不含分析器、测试夹具、agent 或第三方模组。
-回退时退出客户端和服务端，两端一起移出 1.4，恢复旧 JAR 和配置备份。
+回退时退出客户端和服务端，两端一起移出 1.4.1，恢复旧 JAR 和配置备份。
+若回退至 1.4 且启用 Worldgen Mixins 1.0.5，请先把 vanillaSaveTickIndex 设为 false。
 出现异常时保留 latest.log、崩溃报告及截图，并注明 F6 状态和光影包。

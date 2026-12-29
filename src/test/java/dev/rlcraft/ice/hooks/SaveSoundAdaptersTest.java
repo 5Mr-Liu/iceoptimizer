@@ -12,6 +12,25 @@ import org.objectweb.asm.tree.analysis.Analyzer;
 import org.objectweb.asm.tree.analysis.BasicVerifier;
 
 public class SaveSoundAdaptersTest {
+    @Test public void actualForgeReportsEachTerminalSaveFailureOnce() throws Exception {
+        ClassNode anvil = transform("ice.minecraft.srg.jar", ChunkSaveCompressionAdapter.ANVIL,
+            new ChunkSaveCompressionAdapter(ChunkSaveCompressionAdapter.Part.ANVIL_PIPELINE));
+        String monitor = SaveFailureHooks.MONITOR;
+        assertEquals(1, calls(anvil, "func_75816_a", monitor, "record"));
+        assertEquals(1, calls(anvil, "func_75816_a", "org/apache/logging/log4j/Logger", "error"));
+        assertEquals(1, calls(anvil, ChunkSaveCompressionAdapter.WRITE_DATA, monitor, "recordWrite"));
+        assertEquals(0, calls(anvil, "func_75814_c", monitor, "recordWrite"));
+        ClassNode region = transform("ice.minecraft.srg.jar", ChunkSaveCompressionAdapter.REGION,
+            new ChunkSaveCompressionAdapter(ChunkSaveCompressionAdapter.Part.REGION_RAW_WRITE));
+        assertEquals(1, calls(region, ChunkSaveCompressionAdapter.REGION_WRITE, monitor, "recordRegion"));
+        assertEquals(1, calls(region, null, monitor, "recordRegion"));
+        ClassNode provider = transform("ice.minecraft.srg.jar", MinecraftAutosaveAdapter.PROVIDER,
+            new MinecraftAutosaveAdapter());
+        assertEquals(2, calls(provider, "func_73242_b", monitor, "record"));
+        assertEquals(1, calls(provider, "func_73243_a", monitor, "record"));
+        assertEquals(3, calls(provider, null, monitor, "record"));
+    }
+
     @Test public void actualMinecraftInstallsOwnedBucketsAndKeepsBoundsRemoval() throws Exception {
         ClassNode node = transform("ice.minecraft.srg.jar", MinecraftSaveTickAdapter.WORLD_TARGET, new MinecraftSaveTickAdapter());
         assertEquals(1, calls(node, "<init>", MinecraftSaveTickAdapter.TREE, "<init>"));
