@@ -31,8 +31,14 @@ import org.objectweb.asm.tree.analysis.BasicVerifier;
 import net.minecraft.util.EnumFacing;
 
 public final class PrimitiveTerrainVisibilityAdapterTest {
+    private static File capturedClass(String name) {
+        String root = System.getProperty("ice.terrain.captureDir", "").trim();
+        Assume.assumeTrue("supply -PterrainCaptureDir for captured terrain classes", !root.isEmpty());
+        return new File(root, name);
+    }
+
     @Test public void nativeCapturedChunkPublishesBothCompiledAndDummyWrites() throws Exception {
-        File captured = new File("C:/Users/32884/.codex/scratch/ice-fps-target/live-130-native-build3-coarse-v2/ice-benchmark/class-dump/net_minecraft_client_renderer_chunk_RenderChunk.class");
+        File captured = capturedClass("net_minecraft_client_renderer_chunk_RenderChunk.class");
         Assume.assumeTrue("captured pack RenderChunk", captured.isFile());
         byte[] source = java.nio.file.Files.readAllBytes(captured.toPath());
         dev.rlcraft.ice.early.EarlyRendererOwnership.initialize(false, true);
@@ -120,7 +126,7 @@ public final class PrimitiveTerrainVisibilityAdapterTest {
         assertEquals(1, guards);
     }
     @Test public void nativeCapturedOptifineClassRetainsTheShaderTraversal() throws Exception {
-        File captured = new File("C:/Users/32884/.codex/scratch/ice-fps-target/live-130-native-build3-coarse-v2/ice-benchmark/class-dump/net_minecraft_client_renderer_RenderGlobal.class");
+        File captured = capturedClass("net_minecraft_client_renderer_RenderGlobal.class");
         Assume.assumeTrue("captured pack RenderGlobal", captured.isFile());
         dev.rlcraft.ice.early.EarlyRendererOwnership.initialize(false, true);
         try {
@@ -154,7 +160,7 @@ public final class PrimitiveTerrainVisibilityAdapterTest {
     }
 
     @Test public void entityListRemainsWhenRenderLibDoesNotUnconditionallySkipItsConsumer() throws Exception {
-        File captured = new File("C:/Users/32884/.codex/scratch/ice-fps-target/live-130-native-build3-coarse-v2/ice-benchmark/class-dump/net_minecraft_client_renderer_RenderGlobal.class");
+        File captured = capturedClass("net_minecraft_client_renderer_RenderGlobal.class");
         Assume.assumeTrue("captured pack RenderGlobal",captured.isFile());
         ClassNode node=new ClassNode(Opcodes.ASM5);
         new ClassReader(java.nio.file.Files.readAllBytes(captured.toPath())).accept(node,ClassReader.EXPAND_FRAMES);

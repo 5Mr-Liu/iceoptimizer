@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.4.3 - 2026-12-30
+
+从 1.4.1 可以直接升级。本版包含 1.4.2 测试版的全部改动，自动为 Voxtavium 和 Celeritas 让出地形渲染，并在检测到 ThalliumFixes 存档补丁时让出自动保存和区块写入队列。<br>
+You can update directly from 1.4.1. This release includes the 1.4.2 test build changes for Voxtavium, Celeritas and ThalliumFixes.
+
+- 如果 Voxtavium 已提供寄生虫模型合批，ICE 会自动跳过自己的静态网格优化（`srp-static-mesh`）。CeleritasUnofficial 2.5.0-dev 继续使用原来的 `srpStaticMesh` 设置。寄生虫姿态缓存不受影响。<br>
+  ICE skips `srp-static-mesh` when it detects Voxtavium's built-in parasite model batching. With CeleritasUnofficial 2.5.0-dev, ICE keeps your `srpStaticMesh` setting. SRP pose caching stays unchanged.
+- 使用这两种渲染器时，ICE 会跳过 Lycanites OBJ 显示列表补丁（`lycanites-obj-display-list`）和原版纹理参数检查（`vanilla-texture-parameters`），保留 FoamFix 的 PBO 上传补丁（`foamfix-pbo-upload`）。<br>
+  With either renderer, ICE skips its Lycanites OBJ display list patch and vanilla texture parameter checks. The FoamFix PBO upload patch remains available.
+- F6 恢复优化时仍遵循启动时的兼容设置。ICE 不改写配置，移除外部渲染器并重启游戏后即可恢复原设置。<br>
+  Resuming with F6 keeps the startup compatibility decisions in place. ICE leaves your configuration intact. Remove the external renderer and restart to use your original settings again.
+
+[1.4.3 说明 / Release notes](docs/ICE-1.4.3-RELEASE-NOTES.md)
+
+## 1.4.2 - 2026-12-29 · 测试版 / Test build
+
+- 启动时检测到 Voxtavium 或 Celeritas，ICE 会自动关闭自己的地形渲染器和相关区块渲染补丁。Rustic 格栅缓存和 OTG 仍按原配置运行。检测到 ThalliumFixes 存档补丁后，ICE 会让出自动保存分片和区块压缩队列，保留 1.4.1 的计划刻修复和保存失败告警。<br>
+  ICE turns off its terrain renderer and related chunk rendering patches when it detects Voxtavium or Celeritas at startup. Rustic lattice caching and OTG keep your existing settings. When ICE detects the ThalliumFixes save patches, it leaves autosaves and the chunk write queue to ThalliumFixes. The 1.4.1 scheduled tick fix and save warnings stay active.
+- 如果装了多个外部地形渲染器，启动日志会提醒你只保留一个。ICE 不改写配置，移除外部渲染器并重启即可恢复原设置。<br>
+  ICE warns you in the startup log if it finds more than one external terrain renderer. Your settings stay intact. Remove the external renderer and restart to use your original setup again.
+- 保留 Nothirium 适配，以及 1.4.1 针对 Worldgen Mixins 1.0.5 的区块保存修复、兼容性日志和保存失败告警。<br>
+  This version keeps Nothirium support and includes the 1.4.1 chunk save fix for Worldgen Mixins 1.0.5, the compatibility log entry and warnings for repeated save failures.
+- 升级前请备份存档。联机时，所有客户端和服务端都要升级到 1.4.2。<br>
+  Back up your worlds before updating. For multiplayer, update the server and all clients to 1.4.2.
+
+[1.4.2 说明 / Release notes](docs/ICE-1.4.2-RELEASE-NOTES.md)
+
 ## 1.4.1 - 2026-12-29
 
 - 修复 ICE 1.4 与 Worldgen Mixins 1.0.5 同时启用计划刻索引时的区块保存失败。该冲突可能导致重进后方块消失、箱子回档或已探索的区块重新生成。

@@ -329,7 +329,7 @@ public final class VanillaChunkRenderAdapterTest {
         return first[0] >= 0 && second[0] > first[0];
     }
 
-    private static byte[] syntheticDispatcher(boolean duplicateProcessorProbe, int paddingNops) {
+    static byte[] syntheticDispatcher(boolean duplicateProcessorProbe, int paddingNops) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
         writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC,
             VanillaChunkRenderAdapter.DISPATCHER, null, "java/lang/Object", null);

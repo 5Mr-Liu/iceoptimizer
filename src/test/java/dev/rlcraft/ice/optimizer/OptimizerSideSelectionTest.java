@@ -3,9 +3,51 @@ package dev.rlcraft.ice.optimizer;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import dev.rlcraft.ice.early.EarlyRendererOwnership;
 import org.junit.Test;
 
 public final class OptimizerSideSelectionTest {
+    @Test
+    public void removingExternalBatchingRestoresOnlyUserEnabledOptions() {
+        OptimizerConfig.Settings original = OptimizerConfig.settings;
+        boolean external = EarlyRendererOwnership.hasExternalTerrainRenderer();
+        boolean nativeOwner = EarlyRendererOwnership.hasNativeTerrainRenderer();
+        boolean celeritas = EarlyRendererOwnership.hasCeleritas();
+        boolean batching = EarlyRendererOwnership.hasSrpModelBatching();
+        try {
+            OptimizerConfig.settings = new OptimizerConfig.Settings();
+            OptimizerConfig.settings.lycanitesObjRender = false;
+            OptimizerConfig.settings.srpPoseCache = false;
+            OptimizerConfig.settings.foamFixTextureUpload = false;
+            EarlyRendererOwnership.initializeExternal(true, true);
+            ClientOptimizerConfig batched = ClientOptimizerConfig.capture();
+            assertFalse(batched.enabled(OptimizationModule.SRP_STATIC_MESH));
+            assertTrue(OptimizerConfig.settings.srpStaticMesh);
+
+            EarlyRendererOwnership.initializeExternal(false); // Nothirium only.
+            assertFalse(EarlyRendererOwnership.hasSrpModelBatching());
+            ClientOptimizerConfig nothirium = ClientOptimizerConfig.capture();
+            assertTrue(nothirium.enabled(OptimizationModule.SRP_STATIC_MESH));
+            assertTrue(nothirium.enabled(OptimizationModule.NOTHIRIUM_FOG_COMPATIBILITY));
+            assertFalse(nothirium.enabled(OptimizationModule.LYCANITES_OBJ_RENDER));
+            assertFalse(nothirium.enabled(OptimizationModule.SRP_POSE_CACHE));
+            assertFalse(nothirium.enabled(OptimizationModule.FOAMFIX_TEXTURE_UPLOAD));
+            assertFalse(batched.enabled(OptimizationModule.SRP_STATIC_MESH));
+
+            OptimizerConfig.settings.srpStaticMesh = false;
+            EarlyRendererOwnership.initializeExternal(true, true);
+            assertFalse(ClientOptimizerConfig.capture().enabled(OptimizationModule.SRP_STATIC_MESH));
+            EarlyRendererOwnership.initialize(false, true);
+            assertFalse(EarlyRendererOwnership.hasSrpModelBatching());
+            assertFalse(ClientOptimizerConfig.capture().enabled(OptimizationModule.SRP_STATIC_MESH));
+            assertTrue(nothirium.enabled(OptimizationModule.SRP_STATIC_MESH));
+        } finally {
+            OptimizerConfig.settings = original;
+            if (external) EarlyRendererOwnership.initializeExternal(celeritas, batching);
+            else EarlyRendererOwnership.initialize(false, nativeOwner);
+        }
+    }
+
     @Test
     public void legacyTrueOptionsCannotReactivateRemovedSlimIntegrations() {
         OptimizerConfig.Settings settings = new OptimizerConfig.Settings();

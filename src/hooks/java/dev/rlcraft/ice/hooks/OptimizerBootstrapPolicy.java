@@ -5,6 +5,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
 import dev.rlcraft.ice.early.EarlyRendererOwnership;
+import dev.rlcraft.ice.early.EarlySaveOwnership;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -21,13 +22,31 @@ final class OptimizerBootstrapPolicy {
     static void initialize(Map<String, Object> data) {
         rendererEnabled = true;
         EarlyRendererOwnership.initialize(false);
+        EarlySaveOwnership.initialize(false);
         Object location = data == null ? null : data.get("mcLocation");
         if (!(location instanceof File)) return;
-        if (ExternalTerrainRendererDiscovery.present((File) location)) {
-            EarlyRendererOwnership.initialize(true);
+        ExternalTerrainRendererDiscovery renderers = ExternalTerrainRendererDiscovery.scan((File) location);
+        if (renderers.hasThalliumFixes()) {
+            EarlySaveOwnership.initialize(true);
+            LogManager.getLogger("ICE Optimizer").info(
+                "检测到 ThalliumFixes 存档补丁，跳过 ICE 自动保存分片和区块压缩队列，保留计划刻兼容修复和保存失败告警。");
+        }
+        if (renderers.size() > 0) {
+            EarlyRendererOwnership.initializeExternal(renderers.hasCeleritas(), renderers.hasSrpModelBatching());
             rendererEnabled = false;
             LogManager.getLogger("ICE Optimizer").info(
-                "检测到 Nothirium 完整地形渲染器；ICE 渲染层专用钩子和运行时停用，独立优化保留");
+                "检测到 {}，已停用 ICE 地形渲染和混合渲染层。Rustic 和 OTG 优化仍按原配置运行。", renderers);
+            if (renderers.hasCeleritas()) {
+                LogManager.getLogger("ICE Optimizer").info(
+                    "外部渲染器下没有 ICE 模型和动画纹理作用域，跳过 lycanites-obj-render 和 vanilla-texture-parameters，保留独立 FoamFix 上传适配。");
+                LogManager.getLogger("ICE Optimizer").info(renderers.hasSrpModelBatching()
+                    ? "检测到外部 SRP 模型合批，跳过 srp-static-mesh，保留 srp-pose-cache 原配置。"
+                    : "未检测到外部 SRP 模型合批，srp-static-mesh 按原配置运行。");
+            }
+            if (renderers.size() > 1) {
+                LogManager.getLogger("ICE Optimizer").warn(
+                    "安装了多个地形渲染器，请仅保留一个。ICE 不会调整这些模组的加载顺序。");
+            }
             return;
         }
         File config = new File(new File((File) location, "config"), "ice-optimizer.cfg");
@@ -67,6 +86,8 @@ final class OptimizerBootstrapPolicy {
     }
 
     static boolean shouldInstall(TargetSpec target) {
+        if (EarlySaveOwnership.hasThalliumFixes() && target.adapterId.equals("minecraft-autosave-slices")
+            && !target.className.equals("net.minecraft.world.gen.ChunkProviderServer")) return false;
         if (target.adapterId.equals("framebuffer-reuse")) {
             String mode = System.getProperty("ice.framebufferReuse");
             return "on".equals(mode) || "observe".equals(mode);
@@ -84,10 +105,15 @@ final class OptimizerBootstrapPolicy {
     }
 
     static boolean shouldInstall(TargetSpec target, boolean enabled) {
-        if (enabled || target.moduleIds.isEmpty()) return true;
+        // The parameter scopes come from ICE's animation hooks. FoamFix's independent PBO hook
+        // shares their module ID and must still be installed when those scopes are unavailable.
+        if (EarlyRendererOwnership.hasCeleritas() && "vanilla-texture-parameters".equals(target.adapterId))
+            return false;
+        if (target.moduleIds.isEmpty()) return true;
         // Shared or unknown capabilities must retain their original installation path.
         for (String module : target.moduleIds) {
-            if (!EarlyRendererOwnership.isRendererModule(module)) return true;
+            if (!EarlyRendererOwnership.skipsClientModule(module)
+                && (enabled || !EarlyRendererOwnership.isRendererModule(module))) return true;
         }
         return false;
     }

@@ -25,7 +25,9 @@ def optionalTestInputs = [
     dregoraRenderLibJar: 'ice.dregora.renderlib.jar', dregoraFoliageJar: 'ice.dregora.foliage.jar',
     dregoraIceAndFireJar: 'ice.dregora.iceandfire.jar',
     serverModsDir: 'ice.server.mods', soundfiltersJar: 'ice.soundfilters.jar',
-    phosphorJar: 'ice.phosphor.jar', nothiriumJar: 'ice.nothirium.jar'
+    phosphorJar: 'ice.phosphor.jar', nothiriumJar: 'ice.nothirium.jar',
+    terrainCaptureDir: 'ice.terrain.captureDir',
+    voxtaviumJar: 'ice.voxtavium.jar', celeritasJar: 'ice.celeritas.jar', thalliumFixesJar: 'ice.thalliumfixes.jar'
 ]
 test {
     dependsOn earlyClasses, hooksClasses, profilerClasses
@@ -33,7 +35,11 @@ test {
     exclude '**/FinalOptimizerJarIsolationTest.class', '**/FinalProfilerJarIsolationTest.class', '**/ForgeSingleJarDiscoveryTest.class'
     optionalTestInputs.each { propertyName, systemName ->
         if (project.hasProperty(propertyName)) {
-            systemProperty systemName, file(project.property(propertyName)).absolutePath
+            def input = file(project.property(propertyName))
+            systemProperty systemName, input.absolutePath
+            if (propertyName == 'terrainCaptureDir') inputs.dir(input).withPropertyName(propertyName)
+            // A rebuild may replace the external renderer in place. Do not reuse an old test result.
+            if (propertyName in ['voxtaviumJar', 'celeritasJar', 'thalliumFixesJar']) inputs.file(input).withPropertyName(propertyName)
         }
     }
 }

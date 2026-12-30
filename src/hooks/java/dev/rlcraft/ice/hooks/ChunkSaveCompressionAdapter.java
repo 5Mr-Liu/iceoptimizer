@@ -1,5 +1,6 @@
 package dev.rlcraft.ice.hooks;
 
+import dev.rlcraft.ice.early.EarlySaveOwnership;
 import java.util.List;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -105,6 +106,16 @@ final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
                 SaveFailureHooks.onSave(node, method, 1);
             }
         }
+        if (EarlySaveOwnership.hasThalliumFixes()) {
+            // Thallium owns the pending map, worker and flush. Observe only escaping write failures.
+            MethodNode write = requireMethod(node, WRITE_DATA, WRITE_DATA_DESC);
+            LabelNode start = new LabelNode(), failed = new LabelNode();
+            write.instructions.insert(start);
+            write.instructions.add(failed);
+            appendWriteFailure(write.instructions, write.maxLocals++);
+            write.tryCatchBlocks.add(new TryCatchBlockNode(start, failed, failed, null));
+            return;
+        }
         MethodNode pending = requireMethod(node, ADD_PENDING, ADD_PENDING_DESC);
         installSaveQueue(node, pending);
         MethodInsnNode put = uniqueCall(pending, Opcodes.INVOKEINTERFACE,
@@ -155,19 +166,21 @@ final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
         // Preserve Forge's error reporting without retrying a broken snapshot forever.
         wrapper.instructions.add(failed);
         retireSnapshot(wrapper.instructions);
-        // Both Forge and FermiumMixins call this writer. A failed speculative
-        // compression is harmless when the original writer succeeds.
-        wrapper.instructions.add(new VarInsnNode(Opcodes.ASTORE, 3));
-        wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
-        wrapper.instructions.add(new FieldInsnNode(Opcodes.GETFIELD, ANVIL, SAVE_DIRECTORY, "Ljava/io/File;"));
-        wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
-        wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 3));
-        wrapper.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, SaveFailureHooks.MONITOR,
-            "recordWrite", "(Ljava/io/File;L" + CHUNK_POS + ";Ljava/lang/Throwable;)V", false));
-        wrapper.instructions.add(new VarInsnNode(Opcodes.ALOAD, 3));
-        wrapper.instructions.add(new InsnNode(Opcodes.ATHROW));
+        appendWriteFailure(wrapper.instructions, 3);
         wrapper.tryCatchBlocks.add(new TryCatchBlockNode(start, done, failed, null));
         node.methods.add(wrapper);
+    }
+
+    private static void appendWriteFailure(InsnList code, int error) {
+        code.add(new VarInsnNode(Opcodes.ASTORE, error));
+        code.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        code.add(new FieldInsnNode(Opcodes.GETFIELD, ANVIL, SAVE_DIRECTORY, "Ljava/io/File;"));
+        code.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        code.add(new VarInsnNode(Opcodes.ALOAD, error));
+        code.add(new MethodInsnNode(Opcodes.INVOKESTATIC, SaveFailureHooks.MONITOR,
+            "recordWrite", "(Ljava/io/File;L" + CHUNK_POS + ";Ljava/lang/Throwable;)V", false));
+        code.add(new VarInsnNode(Opcodes.ALOAD, error));
+        code.add(new InsnNode(Opcodes.ATHROW));
     }
 
     private static void retireSnapshot(InsnList code) {
@@ -378,6 +391,7 @@ final class ChunkSaveCompressionAdapter implements OptimizerBytecodeAdapter {
         rejectMethod(node, RAW_ACCESS_METHOD, REGION_WRITE_DESC);
         MethodNode raw = requireMethod(node, REGION_WRITE, REGION_WRITE_DESC);
         SaveFailureHooks.onSave(node, raw, 1);
+        if (EarlySaveOwnership.hasThalliumFixes()) return;
         if ((raw.access & Opcodes.ACC_SYNCHRONIZED) == 0) {
             throw new IllegalStateException("RegionFile 原始写方法不再同步");
         }

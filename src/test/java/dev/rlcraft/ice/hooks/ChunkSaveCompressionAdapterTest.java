@@ -35,6 +35,35 @@ import org.objectweb.asm.tree.VarInsnNode;
 
 public final class ChunkSaveCompressionAdapterTest {
     @Test
+    public void externalSaveQueueKeepsOnlyWarningHooks() throws Exception {
+        String configured = System.getProperty("ice.minecraft.srg.jar", "").trim();
+        Assume.assumeTrue(!configured.isEmpty());
+        dev.rlcraft.ice.early.EarlySaveOwnership.initialize(true);
+        try (JarFile jar = new JarFile(configured)) {
+            String anvil = "net.minecraft.world.chunk.storage.AnvilChunkLoader";
+            String region = "net.minecraft.world.chunk.storage.RegionFile";
+            String provider = "net.minecraft.world.gen.ChunkProviderServer";
+            byte[] a = new ChunkSaveCompressionAdapter(ChunkSaveCompressionAdapter.Part.ANVIL_PIPELINE)
+                .transform(anvil, read(jar, anvil), null);
+            byte[] r = new ChunkSaveCompressionAdapter(ChunkSaveCompressionAdapter.Part.REGION_RAW_WRITE)
+                .transform(region, read(jar, region), null);
+            byte[] p = new MinecraftAutosaveAdapter().transform(provider, read(jar, provider), null);
+            assertEquals(1, countCalls(a, "recordWrite"));
+            assertEquals(1, countCalls(a, "record"));
+            assertEquals(1, countCalls(r, "recordRegion"));
+            assertEquals(3, countCalls(p, "record"));
+            assertEquals(0, countCalls(a, "newPendingMap"));
+            assertEquals(0, countCalls(a, "tryWrite"));
+            assertEquals(0, countCalls(a, "retire"));
+            assertEquals(0, countCalls(r, "createDeflaterStream"));
+            assertEquals(0, countCalls(p, "ice$originalSaveChunks"));
+            assertEquals(0, countCalls(p, "ice$autosaveCursor"));
+        } finally {
+            dev.rlcraft.ice.early.EarlySaveOwnership.initialize(false);
+        }
+    }
+
+    @Test
     public void transformsForgeSrgSaveClassesWhenProvided() throws Exception {
         String configured = System.getProperty("ice.minecraft.srg.jar", "").trim();
         Assume.assumeTrue("run with -PminecraftSrgJar=<jar>", !configured.isEmpty());

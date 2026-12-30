@@ -1,5 +1,7 @@
 package dev.rlcraft.ice.optimizer;
 
+import dev.rlcraft.ice.early.EarlyRendererOwnership;
+import dev.rlcraft.ice.early.EarlySaveOwnership;
 import java.util.EnumSet;
 
 /** Captures Forge's mutable module switches into a side-filtered immutable set. */
@@ -11,6 +13,8 @@ final class OptimizerModuleSelection {
         EnumSet<OptimizationModule> result = EnumSet.noneOf(OptimizationModule.class);
         if (!source.enabled) return result;
         for (OptimizationModule module : OptimizationModule.values()) {
+            if (side == OptimizerRuntimeSide.CLIENT && EarlyRendererOwnership.skipsClientModule(module.getId()))
+                continue;
             if (module.supports(side) && configured(source, module)) result.add(module);
         }
         return result;
@@ -45,7 +49,7 @@ final class OptimizerModuleSelection {
             case NBT_CONSTANT_KEYS: return source.nbtConstantKeys;
             case RECURRENT_CLEANUP_NBT: return source.recurrentCleanupNbt;
             case SOUND_FILTERS: return source.soundFilters;
-            case VANILLA_AUTOSAVE_SLICES: return source.vanillaAutosaveSlices;
+            case VANILLA_AUTOSAVE_SLICES: return source.vanillaAutosaveSlices && !EarlySaveOwnership.hasThalliumFixes();
             case VANILLA_CHUNK_DISPATCH: return source.vanillaChunkDispatch;
             case VANILLA_CHUNK_SORT: return source.vanillaChunkSort;
             case VANILLA_CHUNK_VBO_UPLOAD: return source.vanillaChunkVboUpload;
@@ -94,7 +98,7 @@ final class OptimizerModuleSelection {
             case SKULL_PROFILE_ASYNC:
                 return source.allowIncompletePlayerSkullProfileLookup && source.skullProfileAsync;
             case KONKRETE_LOCALE_LOOKUP: return source.konkreteLocaleLookup;
-            case VANILLA_CHUNK_COMPRESSION: return source.vanillaChunkCompression;
+            case VANILLA_CHUNK_COMPRESSION: return source.vanillaChunkCompression && !EarlySaveOwnership.hasThalliumFixes();
             case FORGE_BLOCKSTATE_DIRECT_CALLS: return source.forgeBlockStateDirectCalls;
             case MODERN_FRAME_COORDINATOR:
                 return source.modernRenderer && source.modernFrameCoordinator;

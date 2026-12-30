@@ -1,5 +1,5 @@
-ICE 1.4.1 · 区块保存兼容性修复与告警
-2026-12-29
+ICE 1.4.3 · 寄生虫模型渲染兼容更新
+2026-12-30
 
 适用于 Minecraft 1.12.2 / Forge 14.23.5.2860 / RLCraft Dregora 和 Dregora Parasited Dec29-2026#2。
 
@@ -8,14 +8,31 @@ ICE 1.4.1 · 区块保存兼容性修复与告警
 1. 完全退出客户端和服务端，备份存档和配置。
 2. 把 mods 目录里所有旧 ICE Optimizer JAR 移出并保留备份，
    包括 local-test/slim 候选以及旧 Main/Core 拆分包。
-3. 将 ice-rlcraft-optimizer-1.4.1.jar 放入 mods。
+3. 将 ice-rlcraft-optimizer-1.4.3.jar 放入 mods。
    不要把 ZIP 放入 mods，不要同时安装多个 ICE Optimizer 版本。
-4. 联机客户端和服务端都升级到 1.4.1。可以保留 config/ice-optimizer.cfg。
+4. 联机客户端和服务端都升级到 1.4.3。可以保留 config/ice-optimizer.cfg。
    为兼容 Worldgen Mixins 而关闭的 vanillaSaveTickIndex 可以恢复为 true。
-5. 启动游戏，确认日志中显示 1.4.1-20261229。
+5. 启动游戏，确认日志中显示 1.4.3-20261230。
 
 本次修改
 --------
+检测到 Voxtavium 自带寄生虫模型合批时，ICE 自动跳过寄生虫静态网格优化（srp-static-mesh）。
+CeleritasUnofficial 2.5.0-dev 沿用原来的 srpStaticMesh 设置。两者都保留寄生虫姿态缓存。
+使用任一渲染器时，ICE 跳过 Lycanites OBJ 显示列表补丁和原版纹理参数检查，
+保留 FoamFix 的 PBO 上传补丁。按 F6 恢复优化时，启动时跳过的补丁仍保持关闭。
+
+外部渲染器兼容
+--------------
+检测到 Voxtavium 或 Celeritas 时，ICE 自动停用自有地形、混合渲染层和原版区块调度、
+透明排序及 VBO 上传补丁。Rustic 和 OTG 沿用原配置。无需手动修改设置。
+检测到 ThalliumFixes 存档补丁时，ICE 让出自动保存分片和区块压缩队列，
+保留计划刻兼容修复和保存失败告警。此行为不依赖所选的地形渲染器。
+外部地形渲染器只选一个，装在客户端。移除后重启，ICE 按原配置恢复渲染器和模型优化。
+启动日志会写明检测结果。F6 不切换渲染器，也不接管外部渲染器的网格。
+整合包自带的 Thallium 方案请在独立副本中按包内说明安装。不要同时安装 OptiFine。
+
+保留 1.4.1 的存档保护
+--------------------
 兼容 Worldgen Mixins 1.0.5 的计划刻队列，避免保存区块时类型转换失败。
 首次检测到外部计划刻集合时记录一次兼容日志。整合包原有的 pending_tick_lookup 可以保持开启。
 10 秒内检测到 3 次区块保存失败会向在线玩家发出提醒，提醒间隔至少 30 秒。
@@ -25,16 +42,16 @@ ICE 1.4.1 · 区块保存兼容性修复与告警
 启用与兼容
 ----------
 OTG 岛屿索引默认开启，可在 ice-optimizer.cfg 中将 otgIsleIndex 设为 false 关闭。
-F6 暂停/恢复可切换的优化；切换会重建网格，等加载稳定后再比较。
+F6 暂停或恢复可切换的优化。使用 ICE 自有地形时，等网格重建稳定后再比较。
 物品动画等启动补丁不随 F6 暂停。
-支持 OpenGL 4.3 时使用 GL43，否则自动使用 OpenGL 2.1 兼容后端。
-低于 2.1 会明确报错；旧 nativeTerrainOpenGl21 配置不再参与选择。
-保留整合包已有 RenderLib。使用 ICE 自有地形时移出 Nothirium，
+ICE 自有地形在支持 OpenGL 4.3 时使用 GL43，否则自动使用 OpenGL 2.1 兼容后端。
+低于 2.1 会明确报错。旧 nativeTerrainOpenGl21 配置不再参与选择。
+标准整合包保留已有的 RenderLib。使用 ICE 自有地形时移出外部地形渲染器，
 关闭 OptiFine Smart Animations、Fast Render 和 Render Regions。
 安装 Nothirium 时遵循现有外部渲染器所有权规则。
 光影包自身的硬件要求仍适用，不同显卡、驱动及 Android/gl4es 需实测。
 
 本包只含优化器，不含分析器、测试夹具、agent 或第三方模组。
-回退时退出客户端和服务端，两端一起移出 1.4.1，恢复旧 JAR 和配置备份。
+回退时退出客户端和服务端，两端一起移出 1.4.3，恢复旧 JAR 和配置备份。
 若回退至 1.4 且启用 Worldgen Mixins 1.0.5，请先把 vanillaSaveTickIndex 设为 false。
 出现异常时保留 latest.log、崩溃报告及截图，并注明 F6 状态和光影包。

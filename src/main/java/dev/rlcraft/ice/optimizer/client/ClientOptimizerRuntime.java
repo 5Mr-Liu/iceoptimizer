@@ -169,8 +169,6 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
             // the current view's chunks for rebuilding as with an F6 handoff.
             nativeTerrainPause.beforeChange();
             nativeTerrainPause.afterChange();
-        } else {
-            NativeTerrainRenderer.reset(true);
         }
         epochs.invalidateWorld();
         epochs.invalidateViewFrustum();
@@ -183,7 +181,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void resourcesReloaded() {
         if (epochs == null) return;
-        NativeTerrainRenderer.invalidateMeshes(true);
+        invalidateNativeMeshes(true);
         epochs.invalidateResources();
         resetResourceCaptureBridges();
         ModernRendererRuntime renderer = modernRenderer;
@@ -193,7 +191,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void atlasChanged(boolean blockAtlas) {
         if (epochs == null) return;
-        if (blockAtlas) NativeTerrainRenderer.invalidateMeshes(true);
+        if (blockAtlas) invalidateNativeMeshes(true);
         epochs.invalidateResources();
         epochs.invalidateAtlas();
         epochs.invalidateShaderPermutation();
@@ -205,7 +203,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void modelsChanged() {
         if (epochs == null) return;
-        NativeTerrainRenderer.invalidateMeshes(true);
+        invalidateNativeMeshes(true);
         epochs.invalidateResources();
         resetResourceCaptureBridges();
         ModernRendererRuntime renderer = modernRenderer;
@@ -215,7 +213,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void glContextReset() {
         if (epochs == null) return;
-        NativeTerrainRenderer.invalidateMeshes(false);
+        invalidateNativeMeshes(false);
         long oldGeneration = epochs.currentGlContextGeneration();
         epochs.invalidateGlContext();
         FoamFixUploadBridge.contextLost(oldGeneration);
@@ -230,7 +228,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void shaderPackChanged() {
         if (epochs == null) return;
-        NativeTerrainRenderer.invalidateMeshes(true);
+        invalidateNativeMeshes(true);
         epochs.invalidateShaderPack();
         epochs.invalidateShaderPermutation();
         OptifineShaderSourceBridge.reset();
@@ -255,7 +253,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
 
     public void vertexFormatChanged() {
         if (epochs == null) return;
-        NativeTerrainRenderer.invalidateMeshes(true);
+        invalidateNativeMeshes(true);
         epochs.invalidateVertexFormat();
         ModelMeshCaptureBridge.reset();
         ModernRendererRuntime renderer = modernRenderer;
@@ -280,6 +278,10 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
     private void discardStaleWorkerTasks() {
         ClientWorkerRuntime currentWorkers = workers;
         if (currentWorkers != null) currentWorkers.discardStaleQueuedTasks();
+    }
+
+    private void invalidateNativeMeshes(boolean contextValid) {
+        if (nativeTerrainPause != null) NativeTerrainRenderer.invalidateMeshes(contextValid);
     }
 
     public EpochToken captureEpochs() {
@@ -325,7 +327,7 @@ public final class ClientOptimizerRuntime implements ClientRuntimeAccess {
     public CacheBudget cacheBudget() { return cacheBudget; }
 
     public synchronized void shutdown() {
-        NativeTerrainRenderer.reset(true);
+        if (nativeTerrainPause != null) NativeTerrainRenderer.reset(true);
         // Stop every producer before disposing render-thread state. A worker
         // which outlives its bounded join is still unable to enqueue a late
         // completion because ClientWorkerRuntime closes the render queue first.

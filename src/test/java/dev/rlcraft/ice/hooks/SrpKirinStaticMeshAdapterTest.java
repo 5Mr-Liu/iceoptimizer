@@ -2,9 +2,11 @@ package dev.rlcraft.ice.hooks;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import dev.rlcraft.ice.early.EarlyRendererOwnership;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
@@ -15,7 +17,9 @@ import java.util.Collections;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import org.junit.Assume;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -23,6 +27,8 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 public class SrpKirinStaticMeshAdapterTest {
+    @Rule public final TemporaryFolder temporary = new TemporaryFolder();
+
     private static final String SYNTHETIC_INTERNAL = "dev/rlcraft/ice/hooks/SyntheticSrpModel";
     private static final String KIRIN =
         "com.dhanantry.scapeandrunparasites.client.model.entity.derived.ModelKirin";
@@ -54,6 +60,38 @@ public class SrpKirinStaticMeshAdapterTest {
             "9d881ff4dd75e8368608b3e0bc185194ee8b8bf004195e99e1aadbabb33ca262", 1),
         model(KIRIN, "f9a63c342e850b82e6ea7e57b64986db72aafb8197b649175425dd93518bd8e4", 2)
     };
+
+    @Test
+    public void externalSrpBatchingSkipsAllReviewedRootsAndCeleritasAloneRestoresThem() throws Exception {
+        try {
+            // Select a dedicated terrain owner, then vary only the external model capability.
+            OptimizerBootstrapPolicy.initialize(Collections.<String, Object>singletonMap(
+                "mcLocation", temporary.newFolder()));
+            IceOptimizerTransformer transformer = new IceOptimizerTransformer();
+            for (boolean externalBatch : new boolean[] {true, false}) {
+                if (externalBatch) EarlyRendererOwnership.initializeExternal(true, true);
+                else EarlyRendererOwnership.initializeExternal(true);
+                assertEquals(externalBatch, EarlyRendererOwnership.hasSrpModelBatching());
+                for (ReviewedModel model : MODELS) {
+                    String name = model.className;
+                    TargetSpec target = OptimizerTargetCatalog.find(name);
+                    assertEquals(name, "srp-model-static-branches", target.adapterId);
+                    assertEquals(name, !externalBatch, OptimizerBootstrapPolicy.shouldInstall(target));
+                    byte[] input = KIRIN.equals(name) ? syntheticClass(1, 1) : syntheticClass(model.renderCalls, -1);
+                    byte[] result = transformer.transform(name, name, input);
+                    if (externalBatch) assertSame(name, input, result);
+                    assertEquals(name, externalBatch ? 0 : model.renderCalls, bridgeCalls(result));
+                    assertEquals(name, model.renderCalls, fallbackCalls(result));
+                }
+                TargetSpec pose = OptimizerTargetCatalog.find(
+                    "com.dhanantry.scapeandrunparasites.client.model.entity.derived.ModelHeblu");
+                assertEquals("srp-heblu-pose-local", pose.adapterId);
+                assertTrue(OptimizerBootstrapPolicy.shouldInstall(pose));
+            }
+        } finally {
+            OptimizerBootstrapPolicy.initialize(null);
+        }
+    }
 
     @Test
     public void injectsReviewedKirinAndFiveRootVillagerGraphs() {

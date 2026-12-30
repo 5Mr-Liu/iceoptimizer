@@ -1,19 +1,25 @@
 # ICE RLCraft Optimizer + ICE Performance Recorder
 
-> **[ICE 1.4.1 · 区块保存兼容性修复与告警](docs/ICE-1.4.1-RELEASE-NOTES.md)** · [正式版下载 / Releases](https://github.com/5Mr-Liu/iceoptimizer/releases)
+> **[ICE 1.4.3 · Voxtavium 与 Celeritas 兼容更新](docs/ICE-1.4.3-RELEASE-NOTES.md)** · 2026-12-30 · [历史版本 / Releases](https://github.com/5Mr-Liu/iceoptimizer/releases)
 
-ICE 1.4.1 修复了与 Worldgen Mixins 1.0.5 同时启用计划刻索引时区块保存失败的问题。首次切换到兼容查询时记录日志，短时间内多次保存失败会提醒玩家。升级前请备份存档。
+从 1.4.1 可以直接升级。安装 Voxtavium 或 Celeritas 后，ICE 自动关闭自己的地形渲染器，无需手动修改配置。<br>
+You can update directly from 1.4.1. ICE automatically turns off its terrain renderer when it detects Voxtavium or Celeritas. Your settings stay intact.
 
-ICE 1.4.1 fixes failed chunk saves when Worldgen Mixins 1.0.5 indexes pending ticks. ICE logs the first switch to the compatible query and warns players about repeated save failures. Back up your worlds before upgrading.
+ICE 1.4.3 检测到 **Voxtavium** 自带寄生虫模型合批功能时，会把这部分绘制交给它，自动停用 ICE 的寄生虫静态网格优化（`srp-static-mesh`）。**CeleritasUnofficial 2.5.0-dev** 没有这项合批功能，ICE 会沿用你的 `srpStaticMesh` 设置。<br>
+When ICE 1.4.3 detects **Voxtavium**'s built-in batching for Scape and Run: Parasites (SRP) models, it leaves batching to Voxtavium and skips its own `srp-static-mesh` optimization. **CeleritasUnofficial 2.5.0-dev** lacks that feature, so ICE follows your `srpStaticMesh` setting.
+
+本版包含 [1.4.1 的区块保存修复](docs/ICE-1.4.1-RELEASE-NOTES.md)，保留了与 Worldgen Mixins 1.0.5 的兼容性日志和连续保存失败告警。<br>
+This version includes the [1.4.1 chunk save fix](docs/ICE-1.4.1-RELEASE-NOTES.md) for Worldgen Mixins 1.0.5, along with the compatibility log entry and warnings for repeated save failures.
 
 变更与验证记录：[1.20.3 发布说明](docs/ICE-1.20.3-RELEASE-NOTES.md)、[精简候选记录](docs/ICE-SLIM-PLAYTEST-20261107.md)、[功能与卡顿审查](docs/ICE-1.20.1-TO-LOCAL-AUDIT-20261107.md)、[1.20.2 发布说明](docs/ICE-1.20.2-RELEASE-NOTES.txt)。历史实验记录中的功能不一定在当前版本启用。
 
 > [!IMPORTANT]
-> **兼容范围 / Compatibility scope:** 从 1.0.5 起，ICE 仅支持 RLCraft Dregora，不再支持原版 RLCraft。原版 RLCraft 用户请继续使用 1.0.4 或更早版本；由原版 RLCraft 模组组合引起的启动或注入冲突不在 1.0.5 及后续版本的支持范围内。<br>
-> Starting with 1.0.5, ICE supports RLCraft Dregora only and no longer supports standard/original RLCraft. Standard RLCraft users should stay on 1.0.4 or earlier; startup or injection conflicts caused by the standard RLCraft mod set are outside the support scope of 1.0.5 and later releases.
+> **兼容范围 / Compatibility scope**<br>
+> ICE 1.4.3 面向 RLCraft Dregora 和 Dregora Parasited（得雷演化）。从 1.0.5 起不再支持原版 RLCraft，原版玩家请使用 1.0.4 或更早版本。<br>
+> ICE 1.4.3 targets RLCraft Dregora and Dregora Parasited. Support for classic RLCraft ended with 1.0.4. Use 1.0.4 or earlier for that pack.
 
-面向 Minecraft 1.12.2、Forge 14.23.5.2860 和 Java 8 的 RLCraft Dregora 性能优化与诊断工具。<br>
-Performance optimization and diagnostics for RLCraft Dregora on Minecraft 1.12.2, Forge 14.23.5.2860, and Java 8.
+标准环境为 Minecraft 1.12.2、Forge 14.23.5.2860 和 Java 8。外部渲染器可能需要其他 Java 版本和启动方式。<br>
+The standard setup uses Minecraft 1.12.2, Forge 14.23.5.2860 and Java 8. External renderers may have different Java and launcher requirements.
 
 ## 项目组成 / Packages
 
@@ -28,18 +34,34 @@ Optimizer and Profiler can be installed independently, each with one JAR. Starti
 
 ## 安装 / Installation
 
-1. 完全退出 Minecraft，并备份实例。<br>Exit Minecraft completely and back up the instance.
-2. 从 `mods` 删除所有旧版 ICE Optimizer/Profiler JAR，禁止混装。<br>Remove every older ICE Optimizer/Profiler JAR from `mods`; never mix versions.
-3. 将 `ice-rlcraft-optimizer-1.4.1.jar` 放入 `mods`。<br>Place `ice-rlcraft-optimizer-1.4.1.jar` in `mods`.
-4. 本次 Release 仅包含 Optimizer，不包含新构建的 Profiler；分析器可单独管理。<br>This release contains Optimizer only; no newly built Profiler is attached.
-5. 联机时，客户端与服务端必须使用相同版本的 optimizer。<br>For multiplayer, client and server must use the same optimizer version.
+1. 退出游戏，停止服务端，备份存档和配置。<br>Close the game, stop the server and back up your worlds and settings.
+2. 将旧版 ICE Optimizer 和旧的独立 Core 包移出 `mods`。可以保留 `config/ice-optimizer.cfg`。<br>Move older ICE Optimizer JARs and any separate Optimizer Core out of `mods`. Keep your existing `config/ice-optimizer.cfg`.
+3. 把 `ice-rlcraft-optimizer-1.4.3.jar` 放进 `mods`。如果使用 `ice-rlcraft-optimizer-bundle-1.4.3.zip`，先解压，只安装其中的 JAR。<br>Put `ice-rlcraft-optimizer-1.4.3.jar` in `mods`. If you use the bundle ZIP, extract it first and install only the JAR.
+4. 联机时，所有客户端和服务端都要安装 ICE Optimizer 1.4.3。外部地形渲染器只装在客户端。<br>For multiplayer, install ICE Optimizer 1.4.3 on every client and the server. Install external terrain renderers on clients only.
 
-下载本次 Release 的 JAR，或解压 `ice-rlcraft-optimizer-bundle-1.4.1.zip` 后取出 JAR。源码和构建证据 ZIP 供开发排查使用。自行构建的安装文件位于 `build/libs`，`build/intermediates` 是内部产物。<br>
-Download the release JAR or extract the bundle ZIP. The source-and-build ZIP contains development evidence. Local builds place installation files in `build/libs`; `build/intermediates` contains internal artifacts.
+1.4.3 安装包只含 Optimizer，Profiler 可选。自行构建时从 `build/libs` 取安装文件。源码包和 `build/intermediates` 中的文件供开发使用。<br>
+The 1.4.3 package contains the optimizer only. The profiler is optional. For local builds, install from `build/libs`. The source archive and `build/intermediates` are for development.
 
-自有地形在图形上下文创建完成后自动选择一次：支持 **OpenGL 4.3** 时使用原后端，否则使用 **OpenGL 2.1/gl4es 兼容后端**，低于 2.1 明确报错。旧 `nativeTerrainOpenGl21` 配置不再参与选择。兼容后端使用共享固定容量缓冲页，新增页不读回或搬动旧网格；全局 VBO 判断保持原样，仅接管 ICE 地形入口。该调整已纳入 1.20.3，详见 [实现与验证说明](docs/OPENGL-21-COMPATIBILITY.md)。
+### 地形渲染器 / Terrain renderers
 
-保留整合包已有的 RenderLib。使用 ICE 自有地形时移出 Nothirium，关闭 OptiFine Smart Animations、Fast Render 和 Render Regions。OptiFine G5 光影继续使用完整扩展顶点和原光影程序；光影包自身的硬件要求保持。若安装 Nothirium，ICE 保持现有外部渲染器所有权规则。兼容性与性能需要在目标机器确认，当前尚无 Android/gl4es 实测结果。
+**外部渲染器只选一个。** ICE 会在启动日志中列出检测到的渲染器，发现重复安装时给出警告。ICE 不改写你的渲染设置。移除外部渲染器后重启游戏，ICE 就会按原配置运行。<br>
+**Choose at most one external renderer.** ICE lists the renderers it detects in the startup log and warns you if it finds more than one. Your settings stay intact. Remove the external renderer and restart the game to use your original setup again.
+
+使用 Voxtavium 或 Celeritas 时，ICE 会让出地形渲染，跳过 Lycanites OBJ 显示列表补丁和原版纹理上传中的参数检查。FoamFix 的 PBO 上传优化、寄生虫姿态缓存、Rustic 格栅缓存和 OTG 仍按原配置运行。按 F6 恢复优化时，启动时跳过的补丁仍保持关闭。<br>
+With Voxtavium or Celeritas, ICE leaves terrain rendering to the external renderer and skips its Lycanites OBJ display list patch and vanilla texture parameter checks. FoamFix PBO uploads, SRP pose caching, Rustic lattice caching and OTG keep their existing settings. Resuming with F6 leaves the skipped patches off.
+
+检测到 ThalliumFixes 存档补丁后，ICE 会让出自动保存分片和区块压缩队列，保留计划刻修复和保存失败告警。<br>
+When ICE detects the ThalliumFixes save patches, it leaves autosaves and the chunk write queue to ThalliumFixes. The scheduled tick fix and save warnings stay active.
+
+| 选择 / Choice | 安装提示 / Setup |
+| --- | --- |
+| ICE | 标准整合包保留 RenderLib。使用 OptiFine 时关闭 Smart Animations、Fast Render 和 Render Regions。<br>Keep RenderLib in the standard pack. With OptiFine, turn off Smart Animations, Fast Render and Render Regions. |
+| Nothirium | ICE 继续让出地形渲染，保留原有雾效适配。<br>ICE leaves terrain rendering to Nothirium and keeps its existing fog support. |
+| Celeritas | 使用适用于 Forge 1.12.2 的版本。得雷演化中的 CeleritasUnofficial 2.5.0-dev 还需[额外的兼容调整](docs/ICE-1.4.3-RELEASE-NOTES.md)。<br>Use the Forge 1.12.2 build. CeleritasUnofficial 2.5.0-dev required extra compatibility changes in Dregora Parasited. |
+| Voxtavium | 建议在整合包副本中按 [Voxtavium 安装说明](https://www.curseforge.com/minecraft/mc-mods/voxtavium) 配置 Java 和 Thallium Relauncher，移出 OptiFine、Entity Culling 和 Particle Culling。<br>Use a copy of the pack. Follow [Voxtavium's setup guide](https://www.curseforge.com/minecraft/mc-mods/voxtavium) for Java and Thallium Relauncher. Remove OptiFine, Entity Culling and Particle Culling. |
+
+ICE 自有地形渲染器优先使用 OpenGL 4.3，最低要求 OpenGL 2.1。旧的 `nativeTerrainOpenGl21` 选项不再生效。光影包有各自的硬件要求，Android/gl4es 仍需实机验证。详见 [OpenGL 兼容说明](docs/OPENGL-21-COMPATIBILITY.md)。<br>
+ICE's terrain renderer uses OpenGL 4.3 when available and requires at least OpenGL 2.1. The old `nativeTerrainOpenGl21` setting is ignored. Shader packs have their own hardware requirements. Android/gl4es still needs device testing. See [OpenGL compatibility](docs/OPENGL-21-COMPATIBILITY.md).
 
 ## 主要能力 / Key Features
 
@@ -74,8 +96,8 @@ By default, ICE does not resolve incomplete player-skull profiles online: placed
 只安装 Optimizer 时，原版 F3 右侧显示简要状态；可通过 `display.showF3Summary=false` 关闭。<br>
 With Optimizer only, a compact status appears on the vanilla F3 screen; disable it with `display.showF3Summary=false`.
 
-Optimizer 默认快捷键为 `F6`：暂停/恢复所有可即时切换的 ICE 优化。在“选项 → 控制 → ICE 优化”中改键，键位由游戏保存；暂停状态仅本次运行有效，不改模块配置。切换会重建地形，等区块重新加载稳定后再比较 FPS；F3 的 `PAUSED` 表示暂停。单人集成服一同切换，远程服务器不受客户端按键影响。已加载启动补丁和已建立的缓存/对象保留，因此暂停不等于卸载 ICE。<br>
-Optimizer hotkey: `F6` pauses/resumes runtime-switchable ICE optimizations. Rebind it under Options → Controls → ICE Optimizer. The game saves the binding; pause is session-only and preserves module settings. Wait for terrain rebuilding to settle before comparing FPS. F3 shows `PAUSED`. The integrated server shares the switch; remote servers are unaffected. Loaded startup patches and existing caches/objects remain, so pausing is not equivalent to uninstalling ICE.
+`F6` 暂停或恢复可即时切换的 ICE 优化，F3 显示 `PAUSED` 表示已暂停。可在“选项 → 控制 → ICE 优化”中改键。使用 ICE 自有地形时，切换后请等地形重建完成。使用外部渲染器时，F6 不会让 ICE 接管地形。暂停仅本次运行有效，启动补丁和已有缓存仍保留。单人集成服一同切换，远程服务器不受影响。<br>
+`F6` pauses or resumes ICE's runtime optimizations. F3 shows `PAUSED` while paused. Rebind the key under Options → Controls → ICE Optimizer. With ICE's renderer, wait for terrain to rebuild after toggling. With an external renderer, F6 leaves terrain rendering alone. Pausing lasts for this session and keeps startup patches and existing caches in place. It also affects the integrated server in single-player. Remote servers are unaffected.
 
 Profiler 快捷键 / Profiler hotkeys:
 
@@ -125,6 +147,8 @@ The 1.20.3 release runs the regular and final-artifact startup suites, metadata 
 
 ## 文档 / Documentation
 
+- [1.4.3 发布说明 / Release notes](docs/ICE-1.4.3-RELEASE-NOTES.md)
+- [1.4.2 发布说明 / Release notes](docs/ICE-1.4.2-RELEASE-NOTES.md)
 - [1.4.1 发布说明 / Release notes](docs/ICE-1.4.1-RELEASE-NOTES.md)
 - [1.4 发布说明 / Release notes](docs/ICE-1.4-RELEASE-NOTES.md)
 - [1.3 发布说明 / Release notes](docs/ICE-1.3-RELEASE-NOTES.md)

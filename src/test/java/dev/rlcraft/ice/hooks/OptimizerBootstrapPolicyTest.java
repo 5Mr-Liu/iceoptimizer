@@ -121,11 +121,12 @@ public class OptimizerBootstrapPolicyTest {
         try {
             OptimizerBootstrapPolicy.initialize(Collections.<String, Object>singletonMap("mcLocation", directory));
             assertFalse(OptimizerBootstrapPolicy.shouldInstall(target("modern-hud-stream")));
-            String name = GlStateTrackingAdapter.GL_STATE_MANAGER;
+            String name = GlStateTrackingAdapter.GL_STATE_MANAGER.replace('/', '.');
+            assertFalse(OptimizerTargetCatalog.findAll(name).isEmpty());
             for (TargetSpec entry : OptimizerTargetCatalog.findAll(name)) {
                 assertFalse("all GL tracker targets must be renderer-only", OptimizerBootstrapPolicy.shouldInstall(entry));
             }
-            byte[] original = GlStateTrackingAdapterTest.syntheticManager(name);
+            byte[] original = GlStateTrackingAdapterTest.syntheticManager(GlStateTrackingAdapter.GL_STATE_MANAGER);
             assertSame(original, new IceOptimizerTransformer().transform(name, name, original));
             assertTrue(OptimizerBootstrapPolicy.shouldInstall(target("vanilla-chunk-compression")));
         } finally {
