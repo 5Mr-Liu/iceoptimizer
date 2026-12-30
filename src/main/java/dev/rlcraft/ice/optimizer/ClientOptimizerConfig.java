@@ -47,7 +47,7 @@ public final class ClientOptimizerConfig implements OptimizerRuntimeConfig {
         enabledModules = OptimizerModuleSelection.capture(source, OptimizerRuntimeSide.CLIENT);
         externalTerrainRenderer = EarlyRendererOwnership.hasExternalTerrainRenderer();
         nativeTerrainRenderer = EarlyRendererOwnership.hasNativeTerrainRenderer();
-        if (externalTerrainRenderer || nativeTerrainRenderer) {
+        if (externalTerrainRenderer || nativeTerrainRenderer || EarlyRendererOwnership.isTerrainDisabled()) {
             enabledModules.removeIf(module -> module.isRuntimeManagedRenderer()
                 || EarlyRendererOwnership.isRendererModule(module.getId()));
         }

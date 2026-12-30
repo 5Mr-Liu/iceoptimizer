@@ -8,7 +8,10 @@ import dev.rlcraft.ice.early.EarlyRendererOwnership;
 import dev.rlcraft.ice.early.EarlySaveOwnership;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import dev.rlcraft.ice.early.PatchSwitches;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.logging.log4j.LogManager;
@@ -16,6 +19,9 @@ import org.apache.logging.log4j.LogManager;
 /** Cold-start decisions only; never loads Forge configuration or the client runtime. */
 final class OptimizerBootstrapPolicy {
     private static volatile boolean rendererEnabled = true;
+    static boolean allows(String module) {
+        return PatchSwitches.allowedAtStartup(module);
+    }
 
     private OptimizerBootstrapPolicy() { }
 
@@ -24,7 +30,18 @@ final class OptimizerBootstrapPolicy {
         EarlyRendererOwnership.initialize(false);
         EarlySaveOwnership.initialize(false);
         Object location = data == null ? null : data.get("mcLocation");
+        Map<String, Boolean> settings = location instanceof File
+            ? loadSettings(new File(new File((File) location, "config"), "ice-optimizer.cfg"))
+            : Collections.<String, Boolean>emptyMap();
+        PatchSwitches.setStartup(location instanceof File ? new PatchSwitches(settings) : null);
         if (!(location instanceof File)) return;
+        if (!allows("core-runtime")) {
+            LogManager.getLogger("ICE Optimizer").info("ICE enabled=false, skipping all optimizer patches");
+            return;
+        }
+        if (Boolean.FALSE.equals(settings.get("srpPatches"))) {
+            LogManager.getLogger("ICE Optimizer").info("ICE srpPatches=false, skipping SRP and SRPMixins patches");
+        }
         ExternalTerrainRendererDiscovery renderers = ExternalTerrainRendererDiscovery.scan((File) location);
         if (renderers.hasThalliumFixes()) {
             EarlySaveOwnership.initialize(true);
@@ -49,33 +66,32 @@ final class OptimizerBootstrapPolicy {
             }
             return;
         }
-        File config = new File(new File((File) location, "config"), "ice-optimizer.cfg");
-        if (!config.exists()) {
-            selectNativeRenderer();
-            return;
-        }
-        if (!config.isFile() || config.length() > 1024 * 1024) return;
-        try (BufferedReader reader = Files.newBufferedReader(config.toPath(), StandardCharsets.UTF_8)) {
-            rendererEnabled = readRendererEnabled(reader);
-            if (!rendererEnabled) {
-                LogManager.getLogger("ICE Optimizer").info(
-                    "ICE 渲染层已在启动配置中关闭；不安装渲染层专用字节码钩子（修改此设置需要重启）");
-            }
-        } catch (IOException error) {
-            LogManager.getLogger("ICE Optimizer").warn("无法读取启动配置；保留默认优化适配器", error);
-        }
-        boolean optimizerEnabled = true;
-        try (BufferedReader reader = Files.newBufferedReader(config.toPath(), StandardCharsets.UTF_8)) {
-            optimizerEnabled = readBoolean(reader, "enabled", true);
-        } catch (IOException error) {
-            LogManager.getLogger("ICE Optimizer").warn("无法读取优化器启用设置", error);
-        }
-        try (BufferedReader reader = Files.newBufferedReader(config.toPath(), StandardCharsets.UTF_8)) {
-            if (optimizerEnabled && readBoolean(reader, "nativeTerrainRenderer", true))
+        rendererEnabled = !Boolean.FALSE.equals(settings.get("modernRenderer"));
+        if (!Boolean.FALSE.equals(settings.get("nativeTerrainRenderer"))) {
+            // Native uploads and visibility use the corresponding injected accessors directly.
+            if (allows("vanilla-chunk-vbo-upload") && allows("modern-terrain-backend")
+                    && allows("modern-visibility-grid")) {
                 selectNativeRenderer();
-        } catch (IOException error) {
-            LogManager.getLogger("ICE Optimizer").warn("无法读取自有地形后端设置；保留既有路径", error);
+            } else {
+                rendererEnabled = false;
+                EarlyRendererOwnership.disableTerrain();
+                LogManager.getLogger("ICE Optimizer").info(
+                    "ICE native terrain disabled because a required upload, terrain or visibility patch is off");
+            }
         }
+    }
+
+    private static Map<String, Boolean> loadSettings(File config) {
+        if (!config.exists()) return Collections.emptyMap();
+        if (config.isFile() && config.length() <= 1024 * 1024) {
+            try (BufferedReader reader = Files.newBufferedReader(config.toPath(), StandardCharsets.UTF_8)) {
+                return readSettings(reader);
+            } catch (IOException error) {
+                LogManager.getLogger("ICE Optimizer").warn("Cannot read ICE startup settings", error);
+            }
+        }
+        // A present but unreadable config may contain explicit opt-outs.
+        return Collections.singletonMap("enabled", Boolean.FALSE);
     }
 
     private static void selectNativeRenderer() {
@@ -86,6 +102,12 @@ final class OptimizerBootstrapPolicy {
     }
 
     static boolean shouldInstall(TargetSpec target) {
+        if (!allows("core-runtime")) return false;
+        boolean selected = target.moduleIds.isEmpty();
+        for (String id : target.moduleIds) {
+            if (allows(id)) { selected = true; break; }
+        }
+        if (!selected) return false;
         if (EarlySaveOwnership.hasThalliumFixes() && target.adapterId.equals("minecraft-autosave-slices")
             && !target.className.equals("net.minecraft.world.gen.ChunkProviderServer")) return false;
         if (target.adapterId.equals("framebuffer-reuse")) {
@@ -112,7 +134,7 @@ final class OptimizerBootstrapPolicy {
         if (target.moduleIds.isEmpty()) return true;
         // Shared or unknown capabilities must retain their original installation path.
         for (String module : target.moduleIds) {
-            if (!EarlyRendererOwnership.skipsClientModule(module)
+            if (allows(module) && !EarlyRendererOwnership.skipsClientModule(module)
                 && (enabled || !EarlyRendererOwnership.isRendererModule(module))) return true;
         }
         return false;
@@ -124,9 +146,14 @@ final class OptimizerBootstrapPolicy {
     }
 
     static boolean readBoolean(Reader input, String name, boolean fallback) throws IOException {
+        Boolean setting = readSettings(input).get(name);
+        return setting == null ? fallback : setting.booleanValue();
+    }
+
+    private static Map<String, Boolean> readSettings(Reader input) throws IOException {
         BufferedReader reader = input instanceof BufferedReader ? (BufferedReader) input : new BufferedReader(input);
         List<String> categories = new ArrayList<String>();
-        Boolean setting = null;
+        Map<String, Boolean> settings = new HashMap<String, Boolean>();
         boolean inList = false;
         String line;
         while ((line = reader.readLine()) != null) {
@@ -143,20 +170,27 @@ final class OptimizerBootstrapPolicy {
                 if (category.startsWith("\"") && category.endsWith("\"") && category.length() >= 2) {
                     category = category.substring(1, category.length() - 1);
                 }
-                if (category.isEmpty() || category.indexOf('{') >= 0 || category.indexOf('}') >= 0) return fallback;
+                if (category.isEmpty() || category.indexOf('{') >= 0 || category.indexOf('}') >= 0) return Collections.emptyMap();
                 categories.add(category);
             } else if (value.equals("}")) {
-                if (categories.isEmpty()) return fallback;
+                if (categories.isEmpty()) return Collections.emptyMap();
                 categories.remove(categories.size() - 1);
             } else if (categories.size() == 2 && categories.get(0).equals("general")
                     && categories.get(1).equals("settings")) {
                 int equals = value.indexOf('=');
-                if (equals < 0 || !value.substring(0, equals).trim().equals("B:" + name)) continue;
+                if (equals < 0 || !value.startsWith("B:")) continue;
+                String key = value.substring(2, equals).trim();
+                if (key.startsWith("\"") && key.endsWith("\"") && key.length() >= 2)
+                    key = key.substring(1, key.length() - 1);
                 String flag = value.substring(equals + 1).trim();
-                if (setting != null || !(flag.equals("true") || flag.equals("false"))) return fallback;
-                setting = Boolean.valueOf(flag);
+                // Ignore an ambiguous key without dropping other, unambiguous settings.
+                if (settings.containsKey(key) || !(flag.equalsIgnoreCase("true") || flag.equalsIgnoreCase("false"))) {
+                    settings.put(key, null);
+                } else {
+                    settings.put(key, Boolean.valueOf(flag));
+                }
             }
         }
-        return inList || !categories.isEmpty() || setting == null ? fallback : setting.booleanValue();
+        return inList || !categories.isEmpty() ? Collections.<String, Boolean>emptyMap() : settings;
     }
 }

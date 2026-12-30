@@ -20,7 +20,8 @@ public final class OptimizerConfig {
     }
 
     public static final class Settings {
-        @Config.Comment("Enable the RLCraft-specific optimization runtime on this physical client or dedicated server.")
+        @Config.Comment("Master switch for all ICE optimization patches. Restart the game or server after changing patch settings.")
+        @Config.RequiresMcRestart
         public boolean enabled = true;
 
         @Config.Comment({
@@ -65,6 +66,56 @@ public final class OptimizerConfig {
 
         @Config.RangeInt(min = 1, max = 20)
         public int circuitBreakerFailures = 3;
+
+        @Config.Comment("Disable to skip all SRP and SRPMixins patches at startup, including their hooks in Minecraft classes.")
+        @Config.RequiresMcRestart
+        public boolean srpPatches = true;
+
+        @Config.Comment("Enable all selected Lycanites Mobs patches. Disable to skip installation at startup.")
+        @Config.RequiresMcRestart
+        public boolean lycanitesPatches = true;
+
+        @Config.Comment("Enable all selected Open Terrain Generator patches. Disable to skip installation at startup.")
+        @Config.RequiresMcRestart
+        public boolean otgPatches = true;
+
+        @Config.Comment("Enable all selected Mo Bends patches. Disable to skip installation at startup.")
+        @Config.RequiresMcRestart
+        public boolean moBendsPatches = true;
+
+        @Config.Comment("Enable all selected Ice and Fire patches. Disable to skip installation at startup.")
+        @Config.RequiresMcRestart
+        public boolean iceAndFirePatches = true;
+
+        @Config.Comment("Enable all selected Xaero patches. Disable to skip installation at startup.")
+        @Config.RequiresMcRestart
+        public boolean xaeroPatches = true;
+
+        @Config.Comment("Enable all selected Better Foliage patches. Disable to skip installation at startup.")
+        @Config.RequiresMcRestart
+        public boolean betterFoliagePatches = true;
+
+        @Config.Comment("Enable all selected Recurrent Complex patches. Disable to skip installation at startup.")
+        @Config.RequiresMcRestart
+        public boolean recurrentPatches = true;
+
+        @Config.Comment("Enable all selected OptiFine compatibility patches. Disable to skip installation at startup.")
+        @Config.RequiresMcRestart
+        public boolean optifinePatches = true;
+
+        @Config.Comment("Enable all selected Fancy Block Particles patches. Disable to skip installation at startup.")
+        @Config.RequiresMcRestart
+        public boolean fbpPatches = true;
+
+        @Config.Comment("Disable to skip vanilla chunk, entity, NBT and save patches. Also disables ICE native terrain rendering.")
+        @Config.RequiresMcRestart
+        public boolean vanillaPatches = true;
+
+        @Config.Comment("Keep other Nothirium features intact when disabling the ICE fog patch.")
+        public boolean nothiriumFogCompatibility = true;
+        public boolean optifineItemAnimations = true;
+        @Config.Comment("Allow the experimental framebuffer hook only when also requested by the JVM flag.")
+        public boolean framebufferReuse = true;
 
         public boolean srpStaticMesh = true;
 

@@ -15,6 +15,7 @@ public final class SrpPostMixinExtension implements IExtension {
 
     @Override public boolean checkActive(MixinEnvironment environment) { return true; }
     @Override public void preApply(ITargetClassContext context) {
+        if (!OptimizerBootstrapPolicy.allows("srp-spawn-filter")) return;
         ClassNode node = context.getClassNode();
         if (!SrpSpawnFilterAdapter.TARGET.equals(node.name)) return;
         // A pack mixin needs the original calls and locals while its injectors are applied.
@@ -33,6 +34,7 @@ public final class SrpPostMixinExtension implements IExtension {
     @Override public void postApply(ITargetClassContext context) {
         ClassNode node = context.getClassNode();
         if (ChunkSaveCompressionAdapter.ANVIL.equals(node.name)) {
+            if (!OptimizerBootstrapPolicy.allows("vanilla-chunk-compression")) return;
             try {
                 if (ChunkSaveCompressionAdapter.repairFermiumPendingMap(node)) {
                     LOGGER.info("ICE restored the pending chunk map after Fermium MC-119971 merged");
@@ -43,7 +45,8 @@ public final class SrpPostMixinExtension implements IExtension {
             }
             return;
         }
-        if (!SrpInfestationCacheAdapter.TARGET.equals(node.name)) return;
+        if (!OptimizerBootstrapPolicy.allows("srp-infestation-cache")
+            || !SrpInfestationCacheAdapter.TARGET.equals(node.name)) return;
         try {
             ClassWriter before = new ClassWriter(0);
             node.accept(before);

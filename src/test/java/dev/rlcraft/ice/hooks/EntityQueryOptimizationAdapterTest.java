@@ -7,9 +7,11 @@ import java.util.jar.JarFile;
 import org.junit.Assume;
 import org.junit.Test;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.analysis.Analyzer;
@@ -17,12 +19,20 @@ import org.objectweb.asm.tree.analysis.BasicValue;
 import org.objectweb.asm.tree.analysis.BasicVerifier;
 
 public class EntityQueryOptimizationAdapterTest {
+    private static final String SECTION_SET = "(ILnet/minecraft/block/state/IBlockState;)V";
+    private static final String SECTION_NBT =
+        "([BLnet/minecraft/world/chunk/NibbleArray;Lnet/minecraft/world/chunk/NibbleArray;)V";
+    private static final String SECTION_PACKET = "(Lnet/minecraft/network/PacketBuffer;)V";
+
     @Test public void blockHelperKeepsDynamicShapeEvaluationAndComposesWithLightPublicationHook() throws Exception {
         byte[] original = resource("net/minecraft/block/Block.class");
-        byte[] changed = new CollisionBoxAllocationAdapter().transform("net.minecraft.block.Block", original, null);
-        changed = new SrpLightCandidateIndexAdapter().transform("net.minecraft.block.Block", changed, null);
+        byte[] collision = new CollisionBoxAllocationAdapter().transform("net.minecraft.block.Block", original, null);
+        byte[] changed = new SrpLightCandidateIndexAdapter().transform("net.minecraft.block.Block", collision, null);
         verify(changed);
         ClassNode before = node(original), after = node(changed);
+        assertTrue(after.interfaces.contains(SrpLightCandidateIndexAdapter.BLOCK_HOOK));
+        assertThrows(IllegalStateException.class, () -> new SrpLightCandidateIndexAdapter()
+            .transform("net.minecraft.block.Block", changed, null));
         MethodNode helper = method(after, CollisionBoxAllocationAdapter.DESC);
         assertEquals(1, calls(helper, CollisionBoxAllocationAdapter.BRIDGE, "append"));
         assertEquals(0, calls(helper, "net/minecraft/util/math/AxisAlignedBB", "offset"));
@@ -38,23 +48,85 @@ public class EntityQueryOptimizationAdapterTest {
         byte[] changed = new SrpLightCandidateIndexAdapter().transform(
             "net.minecraft.world.chunk.BlockStateContainer",
             resource("net/minecraft/world/chunk/BlockStateContainer.class"), null);
+        assertSectionHooks(changed, true);
+    }
+
+    @Test public void dedicatedSectionWithOnlyNbtLoaderRetainsPacketWriter() throws Exception {
+        ClassNode section = sectionWithoutClientRead();
+        SrpLightCandidateIndexAdapter.section(section, true);
+        assertSectionHooks(write(section), false);
+    }
+
+    @Test public void dedicatedSectionAlsoInstrumentsPacketReaderIfPresent() throws Exception {
+        ClassNode section = node(resource("net/minecraft/world/chunk/BlockStateContainer.class"));
+        SrpLightCandidateIndexAdapter.section(section, true);
+        assertSectionHooks(write(section), true);
+    }
+
+    @Test public void packetWriterCannotReplaceMissingClientRead() throws Exception {
+        ClassNode section = sectionWithoutClientRead();
+        assertThrows(IllegalStateException.class, () -> SrpLightCandidateIndexAdapter.section(section, false));
+        assertFalse(section.interfaces.contains(SrpLightCandidateIndexAdapter.ACCESS));
+    }
+
+    @Test public void neitherSideAcceptsAnUnknownSetterOrNbtLoaderWithTheSameSignature() throws Exception {
+        for (boolean server : new boolean[] { false, true }) {
+            for (String descriptor : new String[] { SECTION_SET, SECTION_NBT }) {
+                ClassNode section = server ? sectionWithoutClientRead()
+                    : node(resource("net/minecraft/world/chunk/BlockStateContainer.class"));
+                method(section, descriptor).name = "otherMod$unrelated";
+                assertThrows(IllegalStateException.class, () -> SrpLightCandidateIndexAdapter.section(section, server));
+                assertFalse(section.interfaces.contains(SrpLightCandidateIndexAdapter.ACCESS));
+            }
+        }
+    }
+
+    private static ClassNode sectionWithoutClientRead() throws Exception {
+        ClassNode section = node(resource("net/minecraft/world/chunk/BlockStateContainer.class"));
+        // Forge strips @SideOnly(CLIENT) before the ICE transformer runs on a dedicated server.
+        assertTrue(section.methods.removeIf(m -> SECTION_PACKET.equals(m.desc)
+            && ("read".equals(m.name) || "func_186010_a".equals(m.name))));
+        return section;
+    }
+
+    private static byte[] write(ClassNode node) {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        node.accept(writer);
+        return writer.toByteArray();
+    }
+
+    private static void assertSectionHooks(byte[] changed, boolean hasReader) throws Exception {
         verify(changed);
         ClassNode node = node(changed);
         assertTrue(node.interfaces.contains(SrpLightCandidateIndexAdapter.ACCESS));
-        assertEquals(1, calls(method(node, "(ILnet/minecraft/block/state/IBlockState;)V"),
+        assertEquals(1, calls(method(node, SECTION_SET),
             SrpLightCandidateIndexAdapter.BRIDGE, "changed"));
-        int resets = 0;
+        int readers = 0, writers = 0;
+        assertIndexReset(method(node, SECTION_NBT));
         for (MethodNode method : node.methods) {
-            if (!method.name.equals("read") && !method.name.equals("func_186010_a")
-                && !method.desc.equals("([BLnet/minecraft/world/chunk/NibbleArray;Lnet/minecraft/world/chunk/NibbleArray;)V")) continue;
-            AbstractInsnNode first = method.instructions.getFirst();
-            while (first.getOpcode() < 0) first = first.getNext();
-            assertEquals(Opcodes.ALOAD, first.getOpcode());
-            assertEquals(Opcodes.ACONST_NULL, first.getNext().getOpcode());
-            assertEquals(Opcodes.PUTFIELD, first.getNext().getNext().getOpcode());
-            resets++;
+            if (!SECTION_PACKET.equals(method.desc)) continue;
+            if ("read".equals(method.name) || "func_186010_a".equals(method.name)) {
+                readers++;
+                assertIndexReset(method);
+            } else if ("write".equals(method.name) || "func_186009_b".equals(method.name)) {
+                writers++;
+                for (AbstractInsnNode insn : method.instructions.toArray()) {
+                    if (insn.getOpcode() == Opcodes.PUTFIELD)
+                        assertNotEquals("ice$lightCandidates", ((FieldInsnNode) insn).name);
+                }
+            }
         }
-        assertEquals(2, resets);
+        assertEquals(hasReader ? 1 : 0, readers);
+        assertEquals(1, writers);
+    }
+
+    private static void assertIndexReset(MethodNode method) {
+        AbstractInsnNode first = method.instructions.getFirst();
+        while (first.getOpcode() < 0) first = first.getNext();
+        assertEquals(Opcodes.ALOAD, first.getOpcode());
+        assertEquals(Opcodes.ACONST_NULL, first.getNext().getOpcode());
+        assertEquals(Opcodes.PUTFIELD, first.getNext().getNext().getOpcode());
+        assertEquals("ice$lightCandidates", ((FieldInsnNode) first.getNext().getNext()).name);
     }
 
     @Test public void realRltNearestQueryIsSpecializedWithoutChangingFullListApis() throws Exception {

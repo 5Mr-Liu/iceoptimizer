@@ -72,7 +72,9 @@ public final class QualityToolsAttributeBridge {
 
     /** QualityTools needs only the armor stack, not a serialized copy of the horse. */
     public static ItemStack horseArmor(EntityHorse horse) {
-        if (OptimizerBridge.isEnabled(MODULE)) return ((HorseArmorAccess) horse).ice$horseArmor();
+        if (OptimizerBridge.isEnabled(MODULE) && horse instanceof HorseArmorAccess) {
+            return ((HorseArmorAccess) horse).ice$horseArmor();
+        }
         NBTTagCompound saved = horse.writeToNBT(new NBTTagCompound());
         return saved.hasKey("ArmorItem", 10)
             ? new ItemStack(saved.getCompoundTag("ArmorItem")) : ItemStack.EMPTY;

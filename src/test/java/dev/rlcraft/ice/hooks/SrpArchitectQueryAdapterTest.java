@@ -1,6 +1,8 @@
 package dev.rlcraft.ice.hooks;
 
 import static org.junit.Assert.*;
+import dev.rlcraft.ice.optimizer.compat.srp.SrpArchitectBucketAccess;
+import dev.rlcraft.ice.optimizer.compat.srp.SrpArchitectQueryBridge;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
@@ -11,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import net.minecraft.util.ClassInheritanceMultiMap;
 import org.junit.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
@@ -19,6 +22,18 @@ import org.objectweb.asm.tree.analysis.Analyzer;
 import org.objectweb.asm.tree.analysis.BasicVerifier;
 
 public class SrpArchitectQueryAdapterTest {
+    @Test public void vanillaMapWithoutBucketHookUsesTheLiveFilteredIterator() {
+        ClassInheritanceMultiMap<Object> section = new ClassInheritanceMultiMap<Object>(Object.class);
+        assertFalse(section instanceof SrpArchitectBucketAccess);
+        section.add("first");
+        section.add(Integer.valueOf(2));
+        section.add("last");
+        assertEquals(values(section.getByClass(String.class).iterator()),
+            values(SrpArchitectQueryBridge.iterator(section, String.class)));
+        section.remove("first");
+        assertEquals(Collections.singletonList("last"), values(SrpArchitectQueryBridge.iterator(section, String.class)));
+    }
+
     @Test public void originalChunkQueryKeepsPredicateAndOrderedListWrites() throws Exception {
         byte[] result = adapt(SrpArchitectQueryAdapter.TARGET, new SrpArchitectQueryAdapter());
         ClassNode node = new ClassNode(Opcodes.ASM5); new ClassReader(result).accept(node, 0);

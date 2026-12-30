@@ -1,12 +1,12 @@
 # ICE RLCraft Optimizer + ICE Performance Recorder
 
-> **[ICE 1.4.3 · Voxtavium 与 Celeritas 兼容更新](docs/ICE-1.4.3-RELEASE-NOTES.md)** · 2026-12-30 · [历史版本 / Releases](https://github.com/5Mr-Liu/iceoptimizer/releases)
+> **[ICE 1.4.5 · 按模组开关补丁](docs/ICE-1.4.5-RELEASE-NOTES.md)** · 2026-12-30 · Build `1.4.5-20261230` · [历史版本 / Releases](https://github.com/5Mr-Liu/iceoptimizer/releases)
 
-从 1.4.1 可以直接升级。安装 Voxtavium 或 Celeritas 后，ICE 自动关闭自己的地形渲染器，无需手动修改配置。<br>
-You can update directly from 1.4.1. ICE automatically turns off its terrain renderer when it detects Voxtavium or Celeritas. Your settings stay intact.
+从 1.4.3 可以直接升级。现在可以按模组关闭 ICE 补丁，也可以只关闭一项优化。本版还修复了寄生虫寻找光源时可能导致专服崩溃的问题。感谢 Nischhelm 的反馈！<br>
+You can upgrade directly from 1.4.3. ICE 1.4.5 lets you turn off patches for a whole mod or a single optimization. It also fixes a dedicated server crash that could happen when parasites searched for light sources. Thanks to Nischhelm for reporting it!
 
-ICE 1.4.3 检测到 **Voxtavium** 自带寄生虫模型合批功能时，会把这部分绘制交给它，自动停用 ICE 的寄生虫静态网格优化（`srp-static-mesh`）。**CeleritasUnofficial 2.5.0-dev** 没有这项合批功能，ICE 会沿用你的 `srpStaticMesh` 设置。<br>
-When ICE 1.4.3 detects **Voxtavium**'s built-in batching for Scape and Run: Parasites (SRP) models, it leaves batching to Voxtavium and skips its own `srp-static-mesh` optimization. **CeleritasUnofficial 2.5.0-dev** lacks that feature, so ICE follows your `srpStaticMesh` setting.
+ICE 检测到 **Voxtavium** 自带寄生虫模型合批功能时，会把这部分绘制交给它，自动停用 ICE 的寄生虫静态网格优化（`srp-static-mesh`）。**CeleritasUnofficial 2.5.0-dev** 没有这项合批功能，ICE 会沿用你的 `srpStaticMesh` 设置。<br>
+When ICE detects **Voxtavium**'s built-in batching for Scape and Run: Parasites (SRP) models, it leaves batching to Voxtavium and skips its own `srp-static-mesh` optimization. **CeleritasUnofficial 2.5.0-dev** lacks that feature, so ICE follows your `srpStaticMesh` setting.
 
 本版包含 [1.4.1 的区块保存修复](docs/ICE-1.4.1-RELEASE-NOTES.md)，保留了与 Worldgen Mixins 1.0.5 的兼容性日志和连续保存失败告警。<br>
 This version includes the [1.4.1 chunk save fix](docs/ICE-1.4.1-RELEASE-NOTES.md) for Worldgen Mixins 1.0.5, along with the compatibility log entry and warnings for repeated save failures.
@@ -15,8 +15,8 @@ This version includes the [1.4.1 chunk save fix](docs/ICE-1.4.1-RELEASE-NOTES.md
 
 > [!IMPORTANT]
 > **兼容范围 / Compatibility scope**<br>
-> ICE 1.4.3 面向 RLCraft Dregora 和 Dregora Parasited（得雷演化）。从 1.0.5 起不再支持原版 RLCraft，原版玩家请使用 1.0.4 或更早版本。<br>
-> ICE 1.4.3 targets RLCraft Dregora and Dregora Parasited. Support for classic RLCraft ended with 1.0.4. Use 1.0.4 or earlier for that pack.
+> ICE 1.4.5 面向 RLCraft Dregora 和 Dregora Parasited（得雷演化）。从 1.0.5 起不再支持原版 RLCraft，原版玩家请使用 1.0.4 或更早版本。<br>
+> ICE 1.4.5 targets RLCraft Dregora and Dregora Parasited. Support for classic RLCraft ended with 1.0.4. Use 1.0.4 or earlier for that pack.
 
 标准环境为 Minecraft 1.12.2、Forge 14.23.5.2860 和 Java 8。外部渲染器可能需要其他 Java 版本和启动方式。<br>
 The standard setup uses Minecraft 1.12.2, Forge 14.23.5.2860 and Java 8. External renderers may have different Java and launcher requirements.
@@ -36,11 +36,41 @@ Optimizer and Profiler can be installed independently, each with one JAR. Starti
 
 1. 退出游戏，停止服务端，备份存档和配置。<br>Close the game, stop the server and back up your worlds and settings.
 2. 将旧版 ICE Optimizer 和旧的独立 Core 包移出 `mods`。可以保留 `config/ice-optimizer.cfg`。<br>Move older ICE Optimizer JARs and any separate Optimizer Core out of `mods`. Keep your existing `config/ice-optimizer.cfg`.
-3. 把 `ice-rlcraft-optimizer-1.4.3.jar` 放进 `mods`。如果使用 `ice-rlcraft-optimizer-bundle-1.4.3.zip`，先解压，只安装其中的 JAR。<br>Put `ice-rlcraft-optimizer-1.4.3.jar` in `mods`. If you use the bundle ZIP, extract it first and install only the JAR.
-4. 联机时，所有客户端和服务端都要安装 ICE Optimizer 1.4.3。外部地形渲染器只装在客户端。<br>For multiplayer, install ICE Optimizer 1.4.3 on every client and the server. Install external terrain renderers on clients only.
+3. 把 `ice-rlcraft-optimizer-1.4.5.jar` 放进 `mods`。如果使用 `ice-rlcraft-optimizer-bundle-1.4.5.zip`，先解压，只安装其中的 JAR。<br>Put `ice-rlcraft-optimizer-1.4.5.jar` in `mods`. If you use the bundle ZIP, extract it first and install only the JAR.
+4. 联机时，所有客户端和服务端都要安装 ICE Optimizer 1.4.5。外部地形渲染器只装在客户端。<br>For multiplayer, install ICE Optimizer 1.4.5 on every client and the server. Install external terrain renderers on clients only.
 
-1.4.3 安装包只含 Optimizer，Profiler 可选。自行构建时从 `build/libs` 取安装文件。源码包和 `build/intermediates` 中的文件供开发使用。<br>
-The 1.4.3 package contains the optimizer only. The profiler is optional. For local builds, install from `build/libs`. The source archive and `build/intermediates` are for development.
+安装包只含 Optimizer，Profiler 可选。ICE 已内置用到的两个 [ASMUtil 方法](THIRD_PARTY_NOTICES.md)，无需额外安装。自行构建时从 `build/libs` 取安装文件。<br>
+The package contains the optimizer only. The profiler is optional. ICE includes the two [ASMUtil methods](THIRD_PARTY_NOTICES.md) it uses, so there’s nothing extra to install. For local builds, install from `build/libs`.
+
+### 按模组开关补丁 / Patch switches by mod
+
+打开 `config/ice-optimizer.cfg`，在原有的 `general.settings` 下修改对应行。**改完请重启游戏或服务端。** 如果旧配置里还没有这个选项，可以在同一节添加一行。<br>
+Edit the existing `general.settings` section of `config/ice-optimizer.cfg`. Add a line there if your older config lacks the option. **Restart the game or server after editing.**
+
+| 想关闭的内容 / What to turn off | 设置 / Settings |
+| --- | --- |
+| ICE 的全部寄生虫补丁 / All ICE patches for SRP | `B:srpPatches=false` |
+| 仅 ICE 的寻光优化 / Only ICE’s light search optimization | `B:srpPatches=true`<br>`B:srpLightSearch=false` |
+
+关闭整个 SRP 分组后，ICE 不会向 SRP、SRPMixins 或相关原版类注入任何 SRP 补丁，`postApply` 阶段也会跳过。整合包的 `Target Blocks` 设置保持不变。启动日志中可搜索 `ICE srpPatches=false` 确认。<br>
+With the SRP group off, ICE skips all SRP patches in SRP, SRPMixins and vanilla classes, including those applied during `postApply`. Your pack’s `Target Blocks` setting stays the same. Search the startup log for `ICE srpPatches=false` to confirm.
+
+所有分组默认开启。关闭某组会跳过该组的补丁，重新开启时仍按各单项开关执行。<br>
+All groups default to on. Turning a group off skips its patches. Turn it back on to use your individual settings again.
+
+| 分组 / Group | 开关 / Switch |
+| --- | --- |
+| SRP 和 SRPMixins / SRP and SRPMixins | `srpPatches` |
+| Lycanites Mobs | `lycanitesPatches` |
+| Open Terrain Generator | `otgPatches` |
+| Mo’ Bends | `moBendsPatches` |
+| Ice and Fire | `iceAndFirePatches` |
+| Xaero | `xaeroPatches` |
+| Better Foliage | `betterFoliagePatches` |
+| Recurrent Complex | `recurrentPatches` |
+| OptiFine | `optifinePatches` |
+| Fancy Block Particles | `fbpPatches` |
+| 原版区块、实体、NBT、存档及 ICE 地形渲染 / Vanilla chunks, entities, NBT, saves and ICE terrain rendering | `vanillaPatches` |
 
 ### 地形渲染器 / Terrain renderers
 
@@ -147,6 +177,8 @@ The 1.20.3 release runs the regular and final-artifact startup suites, metadata 
 
 ## 文档 / Documentation
 
+- [1.4.5 发布说明 / Release notes](docs/ICE-1.4.5-RELEASE-NOTES.md)
+- [1.4.4 本地记录，未单独发布 / Local build, included in 1.4.5](docs/ICE-1.4.4-RELEASE-NOTES.md)
 - [1.4.3 发布说明 / Release notes](docs/ICE-1.4.3-RELEASE-NOTES.md)
 - [1.4.2 发布说明 / Release notes](docs/ICE-1.4.2-RELEASE-NOTES.md)
 - [1.4.1 发布说明 / Release notes](docs/ICE-1.4.1-RELEASE-NOTES.md)

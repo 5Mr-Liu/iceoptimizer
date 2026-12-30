@@ -19,11 +19,11 @@ public class ModLinkageTest {
     public void linksCommonAndClientEntrypointsAgainstForge() {
         assertEquals("iceoptimizer", IceMod.MOD_ID);
         assertEquals("ICE RLCraft Optimizer", IceMod.NAME);
-        assertEquals("1.4.3", IceMod.VERSION);
-        assertEquals("1.4.3-20261230", IceMod.BUILD_REVISION);
+        assertEquals("1.4.5", IceMod.VERSION);
+        assertEquals("1.4.5-20261230", IceMod.BUILD_REVISION);
         assertEquals("iceprofiler", IceProfilerMod.MOD_ID);
         assertEquals("ICE Performance Recorder", IceProfilerMod.NAME);
-        assertEquals("1.4.3", IceProfilerMod.VERSION);
+        assertEquals("1.4.5", IceProfilerMod.VERSION);
         assertNotNull(new CommandIce());
         assertNotNull(new CommandIceClient());
         assertNotNull(IceConfig.capture);
@@ -38,7 +38,7 @@ public class ModLinkageTest {
     public void optimizerRequiresTheSameVersionOnBothPhysicalSides() {
         Mod metadata = IceMod.class.getAnnotation(Mod.class);
         assertNotNull(metadata);
-        assertEquals("[1.4.3]", metadata.acceptableRemoteVersions());
+        assertEquals("[1.4.5]", metadata.acceptableRemoteVersions());
         assertTrue(!metadata.clientSideOnly());
         assertTrue(!metadata.serverSideOnly());
     }

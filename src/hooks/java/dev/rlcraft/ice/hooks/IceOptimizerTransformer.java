@@ -25,15 +25,19 @@ public final class IceOptimizerTransformer implements IClassTransformer {
     @Override
     public byte[] transform(String name, String transformedName, byte[] basicClass) {
         if (basicClass == null || transformedName == null) return basicClass;
+        // Resolve early policy classes only for registered targets. LaunchWrapper
+        // passes PatchSwitches itself through this transformer during bootstrap.
         List<TargetSpec> targets = OptimizerTargetCatalog.findAll(transformedName);
         if (targets.isEmpty()) return basicClass;
-        String fingerprint = CoreClassFingerprint.sha256(basicClass);
+        String fingerprint = null;
         byte[] current = basicClass;
         for (TargetSpec target : targets) {
             if (!OptimizerBootstrapPolicy.shouldInstall(target)) continue;
+            if (fingerprint == null) fingerprint = CoreClassFingerprint.sha256(basicClass);
             OptimizerBytecodeAdapter adapter = OptimizerAdapterRegistry.find(target.adapterId);
             if (adapter == null) {
                 for (String moduleId : target.moduleIds) {
+                    if (!OptimizerBootstrapPolicy.allows(moduleId)) continue;
                     OptimizerPatchJournal.targetObserved(moduleId, transformedName, fingerprint, false);
                 }
                 LOGGER.error("ICE 目标 {} 的适配器 {} 尚未编入当前构建；仅保留该能力的原字节码",
@@ -48,6 +52,7 @@ public final class IceOptimizerTransformer implements IClassTransformer {
                 }
                 new ClassReader(transformed);
                 for (String moduleId : target.moduleIds) {
+                    if (!OptimizerBootstrapPolicy.allows(moduleId)) continue;
                     OptimizerPatchJournal.targetObserved(moduleId, transformedName, fingerprint, true);
                     OptimizerPatchJournal.patchInstalled(moduleId, transformedName, fingerprint);
                 }
@@ -61,6 +66,7 @@ public final class IceOptimizerTransformer implements IClassTransformer {
                 current = transformed;
             } catch (OptimizerAdapterSkippedException skipped) {
                 for (String moduleId : target.moduleIds) {
+                    if (!OptimizerBootstrapPolicy.allows(moduleId)) continue;
                     OptimizerPatchJournal.targetObserved(moduleId, transformedName, fingerprint, false);
                 }
                 String key = transformedName + '@' + fingerprint + '#' + target.adapterId;
@@ -71,6 +77,7 @@ public final class IceOptimizerTransformer implements IClassTransformer {
             } catch (Throwable error) {
                 HookFatalErrors.rethrowIfFatal(error);
                 for (String moduleId : target.moduleIds) {
+                    if (!OptimizerBootstrapPolicy.allows(moduleId)) continue;
                     OptimizerPatchJournal.targetObserved(moduleId, transformedName, fingerprint, false);
                 }
                 boolean dumped = !reviewedFingerprint

@@ -15,7 +15,7 @@ public final class EarlyRendererOwnership {
         "modern-hud-stream", "optifine-region-backend", "optifine-shader-bridge",
         "legacy-gl-island", "render-validation", "fbp-particle-adapter")));
     // Publish the terrain and model decisions together. Reinitializing cannot retain stale capabilities.
-    private enum Owner { NONE, NATIVE, EXTERNAL, CELERITAS, CELERITAS_WITH_SRP }
+    private enum Owner { NONE, DISABLED, NATIVE, EXTERNAL, CELERITAS, CELERITAS_WITH_SRP }
     private static volatile Owner owner = Owner.NONE;
 
     private EarlyRendererOwnership() { }
@@ -23,6 +23,8 @@ public final class EarlyRendererOwnership {
     public static void initialize(boolean external, boolean nativeRenderer) {
         owner = external ? Owner.EXTERNAL : nativeRenderer ? Owner.NATIVE : Owner.NONE;
     }
+    public static void disableTerrain() { owner = Owner.DISABLED; }
+    public static boolean isTerrainDisabled() { return owner == Owner.DISABLED; }
     public static void initializeExternal(boolean celeritas) {
         initializeExternal(celeritas, false);
     }
@@ -35,7 +37,7 @@ public final class EarlyRendererOwnership {
         return current == Owner.EXTERNAL || current == Owner.CELERITAS || current == Owner.CELERITAS_WITH_SRP;
     }
     public static boolean hasNativeTerrainRenderer() { return owner == Owner.NATIVE; }
-    public static boolean hasDedicatedTerrainRenderer() { return owner != Owner.NONE; }
+    public static boolean hasDedicatedTerrainRenderer() { return owner != Owner.NONE && owner != Owner.DISABLED; }
     public static boolean hasCeleritas() {
         Owner current = owner;
         return current == Owner.CELERITAS || current == Owner.CELERITAS_WITH_SRP;

@@ -15,8 +15,11 @@ final class SrpMixinExtensionRegistrar {
         if (registered) return;
         ClassLoader loader = SrpMixinExtensionRegistrar.class.getClassLoader();
         try {
-            boolean srp = loader.getResource("srpmixins/mixin/deterrenttweaks/InfestationOverhaul.class") != null;
-            boolean fermium = loader.getResource("fermiummixins/mixin/vanilla/AnvilChunkLoader_DataFixMixin.class") != null;
+            boolean srp = (OptimizerBootstrapPolicy.allows("srp-infestation-cache")
+                || OptimizerBootstrapPolicy.allows("srp-spawn-filter"))
+                && loader.getResource("srpmixins/mixin/deterrenttweaks/InfestationOverhaul.class") != null;
+            boolean fermium = OptimizerBootstrapPolicy.allows("vanilla-chunk-compression")
+                && loader.getResource("fermiummixins/mixin/vanilla/AnvilChunkLoader_DataFixMixin.class") != null;
             if (!srp && !fermium) return;
             Class<?> environmentType = Class.forName("org.spongepowered.asm.mixin.MixinEnvironment", false, loader);
             Object environment = environmentType.getMethod("getCurrentEnvironment").invoke(null);

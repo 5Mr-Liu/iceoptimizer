@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.4.5 - 2026-12-30
+
+Build `1.4.5-20261230` · [1.4.5 发布说明 / Release notes](docs/ICE-1.4.5-RELEASE-NOTES.md)
+
+- 新增按模组分组的补丁开关。在 `config/ice-optimizer.cfg` 原有的 `general.settings` 下设置 `B:srpPatches=false` 并重启，ICE 就不会向 SRP、SRPMixins 或相关原版类注入 SRP 补丁，包括 `postApply` 阶段。`Target Blocks` 保持不变。<br>
+  You can now disable ICE patches by mod. Set `B:srpPatches=false` in the existing `general.settings` section of `config/ice-optimizer.cfg` and restart. ICE skips all SRP patches in SRP, SRPMixins and vanilla classes, including those applied during `postApply`. Your `Target Blocks` setting stays the same.
+- 只关寻光优化时，保留 `B:srpPatches=true`，设置 `B:srpLightSearch=false` 并重启。Lycanites、OTG 等也有各自的分组开关。<br>
+  To disable only the light search optimization, keep `B:srpPatches=true`, set `B:srpLightSearch=false` and restart. Lycanites, OTG and several other mods also have their own switches.
+- 可从 1.4.3 直接升级。本版包含 1.4.4 的专服寻光崩溃修复，感谢 Nischhelm 的反馈！ICE 已内置用到的两个 ASMUtil 方法，无需额外安装。<br>
+  You can upgrade directly from 1.4.3. This release includes the 1.4.4 fix for a dedicated server crash during parasite light searches. Thanks to Nischhelm for reporting it! ICE includes the two ASMUtil methods it uses, so there’s nothing extra to install.
+
+## 1.4.4 - 2026-12-30 · 本地版本，未单独发布 / Local build, never released separately
+
+修复了寄生虫寻找光源时可能导致专服崩溃的问题。感谢 [Nischhelm](https://github.com/Nischhelm/RLCraftParasited/issues/50#issuecomment-8217376986) 的反馈！
+
+如果之前关掉了 ICE 的 `srpLightSearch`，更新后就可以重新打开了。
+
+Fixed a crash that could happen on dedicated servers when parasites searched for light sources. Thanks to [Nischhelm](https://github.com/Nischhelm/RLCraftParasited/issues/50#issuecomment-8217376986) for reporting it!
+
+If you turned off `srpLightSearch` as a workaround, you can turn it back on now.
+
+[1.4.4 本地记录 / Local build notes](docs/ICE-1.4.4-RELEASE-NOTES.md)
+
 ## 1.4.3 - 2026-12-30
 
 从 1.4.1 可以直接升级。本版包含 1.4.2 测试版的全部改动，自动为 Voxtavium 和 Celeritas 让出地形渲染，并在检测到 ThalliumFixes 存档补丁时让出自动保存和区块写入队列。<br>

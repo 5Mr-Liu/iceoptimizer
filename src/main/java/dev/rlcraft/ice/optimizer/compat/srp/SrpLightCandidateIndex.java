@@ -1,5 +1,6 @@
 package dev.rlcraft.ice.optimizer.compat.srp;
 
+import dev.rlcraft.ice.optimizer.FatalErrors;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,13 +39,18 @@ public final class SrpLightCandidateIndex {
 
     private SrpLightCandidateIndex() { }
 
+    /** Uninstrumented sections must be scanned directly, without cached exclusions. */
     public static SrpLightCandidateIndex forSection(BlockStateContainer states) {
-        SrpLightSectionAccess access = (SrpLightSectionAccess) (Object) states;
-        SrpLightCandidateIndex index = (SrpLightCandidateIndex) access.ice$lightCandidates();
-        if (index == null) {
-            index = new SrpLightCandidateIndex();
-            access.ice$lightCandidates(index);
+        if (!(states instanceof SrpLightSectionAccess)) return null;
+        SrpLightSectionAccess access = (SrpLightSectionAccess) states;
+        Object value = access.ice$lightCandidates();
+        if (value == null) {
+            SrpLightCandidateIndex created = new SrpLightCandidateIndex();
+            access.ice$lightCandidates(created);
+            return created;
         }
+        if (!(value instanceof SrpLightCandidateIndex)) return null;
+        SrpLightCandidateIndex index = (SrpLightCandidateIndex) value;
         index.refreshGeneration();
         return index;
     }
@@ -72,9 +78,10 @@ public final class SrpLightCandidateIndex {
     }
 
     public static void changed(BlockStateContainer states, int vanillaIndex, IBlockState state) {
-        SrpLightCandidateIndex index = (SrpLightCandidateIndex)
-            ((SrpLightSectionAccess) (Object) states).ice$lightCandidates();
-        if (index != null) {
+        if (!(states instanceof SrpLightSectionAccess)) return;
+        Object value = ((SrpLightSectionAccess) states).ice$lightCandidates();
+        if (value instanceof SrpLightCandidateIndex) {
+            SrpLightCandidateIndex index = (SrpLightCandidateIndex) value;
             index.refreshGeneration();
             index.remember(vanillaIndex & 15, (vanillaIndex >>> 8) & 15,
                 (vanillaIndex >>> 4) & 15, state);
@@ -106,10 +113,16 @@ public final class SrpLightCandidateIndex {
         return declaring(type, mapped, srg, new Class<?>[] { IBlockState.class });
     }
 
-    private static Class<?> declaring(Class<?> type, String mapped, String srg, Class<?>[] parameters) {
-        for (Method method : type.getMethods()) {
-            if ((mapped.equals(method.getName()) || srg.equals(method.getName()))
-                && Arrays.equals(method.getParameterTypes(), parameters)) return method.getDeclaringClass();
+    static Class<?> declaring(Class<?> type, String mapped, String srg, Class<?>[] parameters) {
+        try {
+            for (Method method : type.getMethods()) {
+                if ((mapped.equals(method.getName()) || srg.equals(method.getName()))
+                    && Arrays.equals(method.getParameterTypes(), parameters)) return method.getDeclaringClass();
+            }
+        } catch (LinkageError | SecurityException unavailable) {
+            // A mod can expose an unrelated method with a client-only parameter.
+            // Unknown types must remain candidates or use direct world reads.
+            FatalErrors.rethrowIfFatal(unavailable);
         }
         return null;
     }

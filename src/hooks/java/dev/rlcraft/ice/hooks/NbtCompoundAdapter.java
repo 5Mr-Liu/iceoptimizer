@@ -11,6 +11,9 @@ final class NbtCompoundAdapter implements OptimizerBytecodeAdapter {
     static final String ACCESS = "dev/rlcraft/ice/optimizer/compat/nbt/NbtCompoundAccess";
     static final String BRIDGE = "dev/rlcraft/ice/optimizer/compat/nbt/NbtEncodingBridge";
     @Override public byte[] transform(String name, byte[] original, TargetSpec target) {
+        boolean compression = OptimizerBootstrapPolicy.allows("vanilla-chunk-compression");
+        if (!compression && !OptimizerBootstrapPolicy.allows("vanilla-equipment-nbt"))
+            throw new OptimizerAdapterSkippedException("NBT map access disabled");
         ClassReader reader = new ClassReader(original);
         ClassNode node = new ClassNode(Opcodes.ASM5);
         reader.accept(node, 0);
@@ -44,6 +47,27 @@ final class NbtCompoundAdapter implements OptimizerBytecodeAdapter {
         entry.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, TARGET, entryCall.name, entryCall.desc, false));
         entry.instructions.add(new InsnNode(Opcodes.RETURN));
         node.methods.add(entry);
+        if (compression) wrapWrite(node, write);
+        else exposeVanillaWrite(node, write);
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        node.accept(writer);
+        return writer.toByteArray();
+    }
+
+    // Equipment comparisons need the shared interface. Keep its write method callable
+    // without changing the original encoder or linking the compression bridge.
+    private static void exposeVanillaWrite(ClassNode node, MethodNode write) {
+        MethodNode forward = new MethodNode(Opcodes.ASM5,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL | Opcodes.ACC_SYNTHETIC,
+            "ice$originalNbtWrite", write.desc, null, new String[] { "java/io/IOException" });
+        forward.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        forward.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        forward.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, TARGET, write.name, write.desc, false));
+        forward.instructions.add(new InsnNode(Opcodes.RETURN));
+        node.methods.add(forward);
+    }
+
+    private static void wrapWrite(ClassNode node, MethodNode write) {
         String originalName = write.name;
         int originalAccess = write.access;
         write.name = "ice$originalNbtWrite";
@@ -57,8 +81,5 @@ final class NbtCompoundAdapter implements OptimizerBytecodeAdapter {
             "(L" + TARGET + ";Ljava/io/DataOutput;)V", false));
         wrapper.instructions.add(new InsnNode(Opcodes.RETURN));
         node.methods.add(wrapper);
-        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
-        node.accept(writer);
-        return writer.toByteArray();
     }
 }

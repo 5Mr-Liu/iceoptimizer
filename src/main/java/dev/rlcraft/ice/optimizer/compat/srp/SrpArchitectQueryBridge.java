@@ -27,7 +27,9 @@ public final class SrpArchitectQueryBridge {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static Iterator<?> iterator(ClassInheritanceMultiMap<?> section, Class<?> type) {
         // Unknown collection overrides keep their own virtual getByClass/iterator contracts.
-        if (!STANDARD_COLLECTION.get(section.getClass())) return section.getByClass((Class) type).iterator();
+        if (!(section instanceof SrpArchitectBucketAccess) || !STANDARD_COLLECTION.get(section.getClass())) {
+            return section.getByClass((Class) type).iterator();
+        }
         SrpArchitectBucketAccess access = (SrpArchitectBucketAccess) section;
         Class<?> resolved = access.ice$architectClass();
         if (resolved == null) {

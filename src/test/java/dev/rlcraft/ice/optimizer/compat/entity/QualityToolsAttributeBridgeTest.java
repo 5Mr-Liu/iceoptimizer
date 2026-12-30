@@ -1,14 +1,18 @@
 package dev.rlcraft.ice.optimizer.compat.entity;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import dev.rlcraft.ice.optimizer.ClientOptimizerConfig;
+import dev.rlcraft.ice.optimizer.OptimizationModule;
 import dev.rlcraft.ice.optimizer.OptimizerConfig;
 import dev.rlcraft.ice.optimizer.OptimizerRegistry;
 import java.util.Arrays;
 import java.util.EnumMap;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.passive.EntityHorse;
+import net.minecraft.init.Items;
 import net.minecraft.inventory.EntityEquipmentSlot;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -25,6 +29,37 @@ import net.minecraftforge.common.capabilities.ICapabilitySerializable;
 import org.junit.Test;
 
 public class QualityToolsAttributeBridgeTest {
+    @Test public void enabledModuleReadsHorseArmorFromNbtWhenInventoryHookIsMissing() throws Exception {
+        boolean oldGlobal = OptimizerConfig.settings.enabled;
+        boolean oldModule = OptimizerConfig.settings.qualityToolsEntityAttributes;
+        boolean oldPause = OptimizerRegistry.isRuntimePaused();
+        try {
+            Bootstrap.register();
+            configure(true);
+            OptimizerRegistry.setRuntimePaused(false);
+            assertTrue(OptimizerRegistry.isOperational(OptimizationModule.QUALITY_TOOLS_ATTRIBUTES));
+            NbtHorse horse = EntityQueryTestWorld.allocate(NbtHorse.class);
+            assertFalse((Object) horse instanceof HorseArmorAccess);
+            assertSame(ItemStack.EMPTY, QualityToolsAttributeBridge.horseArmor(horse));
+            horse.armor = new ItemStack(Items.IRON_HORSE_ARMOR);
+            assertSame(Items.IRON_HORSE_ARMOR, QualityToolsAttributeBridge.horseArmor(horse).getItem());
+        } finally {
+            OptimizerConfig.settings.enabled = oldGlobal;
+            OptimizerConfig.settings.qualityToolsEntityAttributes = oldModule;
+            OptimizerRegistry.configure(ClientOptimizerConfig.capture());
+            OptimizerRegistry.setRuntimePaused(oldPause);
+        }
+    }
+
+    private static final class NbtHorse extends EntityHorse {
+        ItemStack armor;
+        NbtHorse() { super(null); }
+        @Override public NBTTagCompound writeToNBT(NBTTagCompound tag) {
+            if (armor != null) tag.setTag("ArmorItem", armor.writeToNBT(new NBTTagCompound()));
+            return tag;
+        }
+    }
+
     @Test
     public void refreshesOnFirstUseEquipmentChangesAndPeriodicVerification() {
         boolean oldGlobal = OptimizerConfig.settings.enabled;

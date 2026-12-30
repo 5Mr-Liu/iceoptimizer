@@ -1,5 +1,5 @@
-ICE 1.4.3 · 寄生虫模型渲染兼容更新
-2026-12-30
+ICE 1.4.5 · 按模组开关补丁 / Patch switches by mod
+2026-12-30 · Build 1.4.5-20261230
 
 适用于 Minecraft 1.12.2 / Forge 14.23.5.2860 / RLCraft Dregora 和 Dregora Parasited Dec29-2026#2。
 
@@ -8,18 +8,37 @@ ICE 1.4.3 · 寄生虫模型渲染兼容更新
 1. 完全退出客户端和服务端，备份存档和配置。
 2. 把 mods 目录里所有旧 ICE Optimizer JAR 移出并保留备份，
    包括 local-test/slim 候选以及旧 Main/Core 拆分包。
-3. 将 ice-rlcraft-optimizer-1.4.3.jar 放入 mods。
+3. 将 ice-rlcraft-optimizer-1.4.5.jar 放入 mods。
    不要把 ZIP 放入 mods，不要同时安装多个 ICE Optimizer 版本。
-4. 联机客户端和服务端都升级到 1.4.3。可以保留 config/ice-optimizer.cfg。
+4. 联机客户端和服务端都升级到 1.4.5。可以保留 config/ice-optimizer.cfg。
    为兼容 Worldgen Mixins 而关闭的 vanillaSaveTickIndex 可以恢复为 true。
-5. 启动游戏，确认日志中显示 1.4.3-20261230。
+5. 启动游戏，确认日志中显示 1.4.5-20261230。
 
-本次修改
---------
-检测到 Voxtavium 自带寄生虫模型合批时，ICE 自动跳过寄生虫静态网格优化（srp-static-mesh）。
-CeleritasUnofficial 2.5.0-dev 沿用原来的 srpStaticMesh 设置。两者都保留寄生虫姿态缓存。
-使用任一渲染器时，ICE 跳过 Lycanites OBJ 显示列表补丁和原版纹理参数检查，
-保留 FoamFix 的 PBO 上传补丁。按 F6 恢复优化时，启动时跳过的补丁仍保持关闭。
+按模组关闭补丁（可选）
+----------------------
+在 config/ice-optimizer.cfg 原有的 general.settings 下设置 B:srpPatches=false。
+重启后，ICE 不再向 SRP、SRPMixins 或相关原版类注入任何 SRP 补丁，包括 postApply。
+整合包的 Target Blocks 保持不变。只想关闭寻光优化，就保留 B:srpPatches=true，
+改用 B:srpLightSearch=false。其他模组也有对应的分组开关，改完请重启。
+
+从 1.4.3 可直接升级。新版包含专服寄生虫寻光崩溃修复，感谢 Nischhelm 的反馈！
+ICE 已内置用到的两个 ASMUtil 方法，玩家无需额外安装依赖。
+
+Installation and patch switches
+-------------------------------
+Stop the game and server. Back up your worlds and settings. Replace the old Optimizer
+JARs in mods with ice-rlcraft-optimizer-1.4.5.jar on both clients and server.
+Keep config/ice-optimizer.cfg. Check the startup log for build 1.4.5-20261230.
+
+To disable all ICE patches for SRP, set B:srpPatches=false in the existing
+general.settings section of config/ice-optimizer.cfg and restart. ICE skips all SRP
+patches in SRP, SRPMixins and vanilla classes, including postApply. Target Blocks
+stays unchanged. To skip only the light search optimization, leave B:srpPatches=true
+and set B:srpLightSearch=false instead. Restart after changing any patch switch.
+
+You can upgrade directly from 1.4.3. This build fixes a dedicated server crash during
+parasite light searches. Thanks to Nischhelm for reporting it! ICE includes the two
+ASMUtil methods it uses. You don't need to install any extra dependencies.
 
 外部渲染器兼容
 --------------
@@ -52,6 +71,6 @@ ICE 自有地形在支持 OpenGL 4.3 时使用 GL43，否则自动使用 OpenGL 
 光影包自身的硬件要求仍适用，不同显卡、驱动及 Android/gl4es 需实测。
 
 本包只含优化器，不含分析器、测试夹具、agent 或第三方模组。
-回退时退出客户端和服务端，两端一起移出 1.4.3，恢复旧 JAR 和配置备份。
+回退时退出客户端和服务端，两端一起移出 1.4.5，恢复旧 JAR 和配置备份。
 若回退至 1.4 且启用 Worldgen Mixins 1.0.5，请先把 vanillaSaveTickIndex 设为 false。
 出现异常时保留 latest.log、崩溃报告及截图，并注明 F6 状态和光影包。
